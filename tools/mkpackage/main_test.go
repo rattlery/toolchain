@@ -14,6 +14,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/manifest"
 )
 
@@ -175,6 +176,7 @@ func fixtureFor(t *testing.T, members []member) fixture {
 type built struct {
 	hash   string
 	packed []byte
+	claims []byte
 }
 
 func runBuild(t *testing.T, versions, bundle string) (built, error) {
@@ -187,7 +189,7 @@ func runBuild(t *testing.T, versions, bundle string) (built, error) {
 
 	err := run(args, &stdout)
 	if err != nil {
-		return built{hash: "", packed: nil}, err
+		return built{hash: "", packed: nil, claims: nil}, err
 	}
 
 	packed, readErr := os.ReadFile(out) //nolint:gosec // a file of this test
@@ -195,7 +197,14 @@ func runBuild(t *testing.T, versions, bundle string) (built, error) {
 		t.Fatal(readErr)
 	}
 
-	return built{hash: string(bytes.TrimSpace(stdout.Bytes())), packed: packed}, nil
+	claimed, readErr := os.ReadFile(filepath.Join(filepath.Dir(out), claimsFile))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	hash := string(bytes.TrimSpace(stdout.Bytes()))
+
+	return built{hash: hash, packed: packed, claims: claimed}, nil
 }
 
 func gunzip(t *testing.T, packed []byte) []byte {
@@ -246,6 +255,25 @@ func unpackFiles(t *testing.T, packed []byte) map[string]string {
 	}
 }
 
+func checkClaims(t *testing.T, first, second []byte, antt string) {
+	t.Helper()
+
+	if !bytes.Equal(first, second) {
+		t.Fatalf("claims differ: %s and %s", first, second)
+	}
+
+	var got claims.Claims
+
+	err := json.Unmarshal(first, &got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.CompilerHash != antt || len(got.Properties) != 0 {
+		t.Fatalf("unexpected claims: %s", first)
+	}
+}
+
 func TestSameBundleSameArchive(t *testing.T) {
 	t.Parallel()
 
@@ -264,6 +292,8 @@ func TestSameBundleSameArchive(t *testing.T) {
 	if first.hash != second.hash || !bytes.Equal(first.packed, second.packed) {
 		t.Fatalf("archives differ: %s and %s", first.hash, second.hash)
 	}
+
+	checkClaims(t, first.claims, second.claims, fix.rel.AnttSHA256)
 
 	if first.hash != manifest.Hash(first.packed) {
 		t.Fatalf("printed %s, archive is %s", first.hash, manifest.Hash(first.packed))
