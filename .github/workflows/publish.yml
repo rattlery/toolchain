@@ -1,0 +1,41 @@
+name: Build package
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in versions.json to build.
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: publish-${{ inputs.version }}
+  cancel-in-progress: false
+jobs:
+  package:
+    name: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Download the bundle
+        run: |
+          bundle=$(jq -er --arg v "$VERSION" '.versions[] | select(.version == $v) | .bundle' versions.json)
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$bundle" --dir "$RUNNER_TEMP/bundle"
+          echo "BUNDLE=$RUNNER_TEMP/bundle/$bundle" >> "$GITHUB_ENV"
+      - name: Build the package archive
+        run: |
+          go run ./tools/mkpackage -versions versions.json -version "$VERSION" \
+            -bundle "$BUNDLE" -out "$RUNNER_TEMP/package.tar.gz" | tee "$RUNNER_TEMP/package.sha256"
+      - name: Check the owner signature is committed
+        run: test -s "signatures/$VERSION.sig"
