@@ -19,7 +19,7 @@
 rtly toolchain install
 ```
 
-To release a version, attach its bundle to the release `v<version>`, run `go run ./tools/mkpackage -version <version> -bundle <bundle> -out package.tar.gz`, sign offline with `rtly sign package.tar.gz -o signatures/<version>.sig`, commit the signature and run the Publish package workflow.
+To release a version, attach its bundle to the release `v<version>`, run `go run ./tools/mkpackage -version <version> -bundle <bundle> -out package.tar.gz`, sign the archive and the `claims.json` beside it offline with `rtly sign package.tar.gz -o signatures/<version>.sig`, commit the signature and run the Publish package workflow.
 
 Every version is pinned in [versions.json](.config/versions.json): the upstream commit and the sha256 of the build bundle, `rattle` and `antt`. To check the bytes, download the bundle from this repo's release, then run `go run ./tools/mkpackage -version 0.1.0 -bundle <bundle> -out package.tar.gz`. It refuses a bundle that does not match the pinned hash and prints the hash of the package. That hash must equal the one in Rattlery's signed log, which rtly checks on every install.
 

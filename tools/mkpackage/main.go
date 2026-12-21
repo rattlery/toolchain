@@ -113,7 +113,7 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 
-	err = os.WriteFile(*out, packed, outMode)
+	err = os.WriteFile(*out, packed.data, outMode)
 	if err != nil {
 		return fmt.Errorf("write package: %w", err)
 	}
@@ -123,7 +123,7 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 
-	_, err = fmt.Fprintln(stdout, manifest.Hash(packed))
+	_, err = fmt.Fprintln(stdout, packed.hash)
 	if err != nil {
 		return fmt.Errorf("print hash: %w", err)
 	}
@@ -173,7 +173,12 @@ func hashFile(name string) (string, error) {
 	return manifest.FormatHash(sum), errors.Join(file.Close())
 }
 
-func build(rel *release, bundle string) ([]byte, error) {
+type packedArchive struct {
+	hash string
+	data []byte
+}
+
+func build(rel *release, bundle string) (*packedArchive, error) {
 	got, err := hashFile(bundle)
 	if err != nil {
 		return nil, err
@@ -217,7 +222,7 @@ func build(rel *release, bundle string) ([]byte, error) {
 	return pack(tree, rel)
 }
 
-func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
+func pack(tree fstest.MapFS, rel *release) (*packedArchive, error) {
 	var plain bytes.Buffer
 
 	err := archive.Write(&plain, tree)
@@ -256,6 +261,10 @@ func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
 
 	tree[archive.ManifestName] = mapFile(data, fileMode)
 
+	return compress(tree)
+}
+
+func compress(tree fstest.MapFS) (*packedArchive, error) {
 	var packed bytes.Buffer
 
 	zip, err := gzip.NewWriterLevel(&packed, gzip.BestCompression)
@@ -263,7 +272,9 @@ func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
 		return nil, fmt.Errorf("compress: %w", err)
 	}
 
-	err = archive.Write(zip, tree)
+	digest := sha256.New()
+
+	err = archive.Write(io.MultiWriter(zip, digest), tree)
 	if err != nil {
 		return nil, fmt.Errorf("write archive: %w", err)
 	}
@@ -273,7 +284,10 @@ func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
 		return nil, fmt.Errorf("compress: %w", err)
 	}
 
-	return packed.Bytes(), nil
+	return &packedArchive{
+		hash: manifest.FormatHash([sha256.Size]byte(digest.Sum(nil))),
+		data: packed.Bytes(),
+	}, nil
 }
 
 func checkBinaries(tree fstest.MapFS, rel *release) error {

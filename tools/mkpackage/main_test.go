@@ -295,8 +295,8 @@ func TestSameBundleSameArchive(t *testing.T) {
 
 	checkClaims(t, first.claims, second.claims, fix.rel.AnttSHA256)
 
-	if first.hash != manifest.Hash(first.packed) {
-		t.Fatalf("printed %s, archive is %s", first.hash, manifest.Hash(first.packed))
+	if logged := manifest.Hash(gunzip(t, first.packed)); first.hash != logged {
+		t.Fatalf("printed %s, the log would hold %s", first.hash, logged)
 	}
 
 	files := unpackFiles(t, first.packed)
