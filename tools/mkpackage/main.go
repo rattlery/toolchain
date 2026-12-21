@@ -1,10 +1,11 @@
-// Command mkpackage builds the toolchain package archive from a verified bundle.
+// Command mkpackage builds the toolchain package archive and claims file from a verified bundle.
 package main
 
 import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -14,7 +15,9 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"os/exec"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing/fstest"
 	"time"
@@ -35,9 +38,11 @@ const (
 	execMode      = 0o755
 	fileMode      = 0o644
 	outMode       = 0o600
+	workDirMode   = 0o700
 	anttPath      = "bin/antt"
 	rattlePath    = "bin/rattle"
 	toolchainFile = "toolchain.json"
+	claimsFile    = "claims.json"
 )
 
 var (
@@ -87,7 +92,7 @@ func run(args []string, stdout io.Writer) error {
 	versions := flags.String("versions", ".config/versions.json", "versions.json to check against")
 	version := flags.String("version", "", "package version to build")
 	bundle := flags.String("bundle", "", "bundle .tar.zst")
-	out := flags.String("out", "", "package archive to write (.tar.gz)")
+	out := flags.String("out", "", "package archive to write (.tar.gz), with claims.json beside it")
 
 	err := flags.Parse(args)
 	if err != nil {
@@ -108,12 +113,17 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 
-	err = os.WriteFile(*out, packed, outMode)
+	err = os.WriteFile(*out, packed.data, outMode)
 	if err != nil {
 		return fmt.Errorf("write package: %w", err)
 	}
 
-	_, err = fmt.Fprintln(stdout, manifest.Hash(packed))
+	err = writeClaims(context.Background(), rel, filepath.Join(filepath.Dir(*out), claimsFile))
+	if err != nil {
+		return err
+	}
+
+	_, err = fmt.Fprintln(stdout, packed.hash)
 	if err != nil {
 		return fmt.Errorf("print hash: %w", err)
 	}
@@ -163,7 +173,12 @@ func hashFile(name string) (string, error) {
 	return manifest.FormatHash(sum), errors.Join(file.Close())
 }
 
-func build(rel *release, bundle string) ([]byte, error) {
+type packedArchive struct {
+	hash string
+	data []byte
+}
+
+func build(rel *release, bundle string) (*packedArchive, error) {
 	got, err := hashFile(bundle)
 	if err != nil {
 		return nil, err
@@ -207,7 +222,7 @@ func build(rel *release, bundle string) ([]byte, error) {
 	return pack(tree, rel)
 }
 
-func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
+func pack(tree fstest.MapFS, rel *release) (*packedArchive, error) {
 	var plain bytes.Buffer
 
 	err := archive.Write(&plain, tree)
@@ -225,6 +240,7 @@ func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
 		Version:     rel.Version,
 		Description: description,
 		License:     licence,
+		Keywords:    nil,
 		Toolchain:   rel.AnttSHA256,
 		CacheKey:    "",
 		Deps:        []manifest.Dep{},
@@ -245,6 +261,10 @@ func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
 
 	tree[archive.ManifestName] = mapFile(data, fileMode)
 
+	return compress(tree)
+}
+
+func compress(tree fstest.MapFS) (*packedArchive, error) {
 	var packed bytes.Buffer
 
 	zip, err := gzip.NewWriterLevel(&packed, gzip.BestCompression)
@@ -252,7 +272,9 @@ func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
 		return nil, fmt.Errorf("compress: %w", err)
 	}
 
-	err = archive.Write(zip, tree)
+	digest := sha256.New()
+
+	err = archive.Write(io.MultiWriter(zip, digest), tree)
 	if err != nil {
 		return nil, fmt.Errorf("write archive: %w", err)
 	}
@@ -262,7 +284,10 @@ func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
 		return nil, fmt.Errorf("compress: %w", err)
 	}
 
-	return packed.Bytes(), nil
+	return &packedArchive{
+		hash: manifest.FormatHash([sha256.Size]byte(digest.Sum(nil))),
+		data: packed.Bytes(),
+	}, nil
 }
 
 func checkBinaries(tree fstest.MapFS, rel *release) error {
@@ -275,6 +300,50 @@ func checkBinaries(tree fstest.MapFS, rel *release) error {
 		if got := manifest.Hash(file.Data); got != want {
 			return fmt.Errorf("%w: %s is %s, versions.json says %s", ErrBundleHash, name, got, want)
 		}
+	}
+
+	return nil
+}
+
+func writeClaims(ctx context.Context, rel *release, dest string) error {
+	work, err := os.MkdirTemp("", "mkpackage-")
+	if err != nil {
+		return fmt.Errorf("claims work folder: %w", err)
+	}
+
+	defer os.RemoveAll(work) //nolint:errcheck // a leftover temp folder is harmless
+
+	src := filepath.Join(work, "src")
+
+	err = os.Mkdir(src, workDirMode)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(src, toolchainFile), nil, outMode)
+	}
+
+	if err != nil {
+		return fmt.Errorf("claims work folder: %w", err)
+	}
+
+	packed := filepath.Join(work, "packed")
+	//nolint:gosec // fixed program, its arguments come from the committed versions.json
+	cmd := exec.CommandContext(ctx, "go", "tool", "rtly", "pack", "--prebuilt",
+		"--name", packageName, "--version", rel.Version, "--description", description,
+		"--license", licence, "--toolchain", rel.AnttSHA256, "--out", packed, src)
+
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("rtly pack: %w: %s", err, bytes.TrimSpace(output))
+	}
+
+	//nolint:gosec // in the work folder
+	claims, err := os.ReadFile(filepath.Join(packed, claimsFile))
+	if err != nil {
+		return fmt.Errorf("read claims: %w", err)
+	}
+
+	err = os.WriteFile(dest, claims, outMode) //nolint:gosec // beside the -out the operator names
+	if err != nil {
+		return fmt.Errorf("write claims: %w", err)
 	}
 
 	return nil

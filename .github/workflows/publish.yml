@@ -1,9 +1,9 @@
-name: Build package
+name: Publish package
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version in .config/versions.json to build.
+        description: Version in .config/versions.json to publish.
         required: true
         type: string
 permissions: {}
@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write # the Action publishes with the job identity
     env:
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -23,6 +24,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the owner signature is committed
+        run: |
+          test -s "signatures/$VERSION.sig" || {
+            echo "::error::signatures/$VERSION.sig is missing: sign the archive offline and commit it first"
+            exit 1
+          }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -36,6 +43,10 @@ jobs:
       - name: Build the package archive
         run: |
           go run ./tools/mkpackage -versions .config/versions.json -version "$VERSION" \
-            -bundle "$BUNDLE" -out "$RUNNER_TEMP/package.tar.gz" | tee "$RUNNER_TEMP/package.sha256"
-      - name: Check the owner signature is committed
-        run: test -s "signatures/$VERSION.sig"
+            -bundle "$BUNDLE" -out "$RUNNER_TEMP/package.tar.gz"
+      - name: Publish
+        uses: rattlery/action@3c0ea95a275ef5f8256bbc9ca3583b7e6a271b83 # v0.2.0
+        with:
+          archive: ${{ runner.temp }}/package.tar.gz
+          claims: ${{ runner.temp }}/claims.json
+          signature: signatures/${{ inputs.version }}.sig

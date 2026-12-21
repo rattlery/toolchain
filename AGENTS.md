@@ -1,14 +1,14 @@
 # toolchain
 
-The Rattle toolchain as the Rattlery package `rattlery/rattle-toolchain`. Go, Apache-2.0. Holds no binaries: a version table, the program that turns a verified bundle into the package archive, and the workflow that builds it.
+The Rattle toolchain as the Rattlery package `rattlery/rattle-toolchain`. Go, Apache-2.0. Holds no binaries: a version table, the program that turns a verified bundle into the package archive, and the workflow that publishes it.
 
 ## Where things are
 
 | Path | What |
 | --- | --- |
 | .config/versions.json | Each version with its upstream commit and the sha256 of its bundle, rattle and antt. |
-| tools/mkpackage | Verifies a bundle against versions.json and writes the package archive, the same bytes every time. |
-| .github/workflows/publish.yml | Builds the archive from the release asset. |
+| tools/mkpackage | Verifies a bundle against versions.json and writes the package archive and claims.json, the same bytes every time. |
+| .github/workflows/publish.yml | Builds the archive from the release asset and publishes it. |
 | .config | Linter configs. |
 
 ## Commands
