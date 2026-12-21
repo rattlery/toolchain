@@ -1,0 +1,26 @@
+# toolchain
+
+The Rattle toolchain as the Rattlery package `rattlery/rattle-toolchain`. Go, Apache-2.0. Holds no binaries: a version table, the program that turns a verified bundle into the package archive, and the workflow that builds it.
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| versions.json | Each version with its upstream commit and the sha256 of its bundle, rattle and antt. |
+| tools/mkpackage | Verifies a bundle against versions.json and writes the package archive, the same bytes every time. |
+| .github/workflows/publish.yml | Builds the archive from the release asset. |
+| .config | Linter configs. |
+
+## Commands
+
+- `make gate` runs every check. The pre-push hook runs it.
+
+## Hard rules
+
+- Everything here is public from the first commit: no local paths, no private repo names, no private terms.
+- Commit subjects are Conventional Commits.
+- Never skip a hook and never point git at another hooks folder.
+- Code carries almost no comments.
+- Scripts are Go programs, never chains of shell.
+- The owner key never sits in a secret. The archive hash is signed offline and the signature is committed.
+- Every signature this project defines is post-quantum hybrid: Ed25519 with ML-DSA-65. There is no classical-only path.
