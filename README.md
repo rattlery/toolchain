@@ -19,7 +19,7 @@
 rtly toolchain install
 ```
 
-Every version is pinned in [versions.json](versions.json): the upstream commit and the sha256 of the build bundle, `rattle` and `antt`. To check the bytes, download the bundle from this repo's release, then run `go run ./tools/mkpackage -version 0.1.0 -bundle <bundle> -out package.tar.gz`. It refuses a bundle that does not match the pinned hash and prints the hash of the package. That hash must equal the one in Rattlery's signed log, which rtly checks on every install.
+Every version is pinned in [versions.json](.config/versions.json): the upstream commit and the sha256 of the build bundle, `rattle` and `antt`. To check the bytes, download the bundle from this repo's release, then run `go run ./tools/mkpackage -version 0.1.0 -bundle <bundle> -out package.tar.gz`. It refuses a bundle that does not match the pinned hash and prints the hash of the package. That hash must equal the one in Rattlery's signed log, which rtly checks on every install.
 
 [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
