@@ -1,0 +1,406 @@
+// Command mkpackage builds the toolchain package archive from a verified bundle.
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"os"
+	"path"
+	"strings"
+	"testing/fstest"
+	"time"
+
+	"github.com/klauspost/compress/zstd"
+	"github.com/rattlery/core/archive"
+	"github.com/rattlery/core/manifest"
+)
+
+const (
+	packageName   = "rattlery/rattle-toolchain"
+	description   = "Rattle toolchain for x86-64 Linux with AVX2: rattle and antt, built from the upstream source"
+	licence       = "Apache-2.0"
+	platform      = "x86_64-linux"
+	cpu           = "avx2"
+	maxUnpacked   = 1 << 30
+	maxLinkHops   = 8
+	execMode      = 0o755
+	fileMode      = 0o644
+	outMode       = 0o600
+	anttPath      = "bin/antt"
+	rattlePath    = "bin/rattle"
+	toolchainFile = "toolchain.json"
+)
+
+var (
+	ErrBundleHash = errors.New("bundle does not match versions.json")
+	ErrNoVersion  = errors.New("version not in versions.json")
+	ErrBundle     = errors.New("bundle is not usable")
+)
+
+type release struct {
+	Version         string `json:"version"`
+	Commit          string `json:"commit"`
+	Tree            string `json:"tree"`
+	Source          string `json:"source"`
+	Bundle          string `json:"bundle"`
+	BundleSHA256    string `json:"bundleSha256"`
+	AnttSHA256      string `json:"anttSha256"`
+	RattleSHA256    string `json:"rattleSha256"`
+	SourceDateEpoch int64  `json:"sourceDateEpoch"`
+}
+
+type versionsFile struct {
+	Versions []release `json:"versions"`
+}
+
+type toolchainInfo struct {
+	Commit          string `json:"commit"`
+	Tree            string `json:"tree"`
+	Source          string `json:"source"`
+	Platform        string `json:"platform"`
+	CPU             string `json:"cpu"`
+	Antt            string `json:"antt"`
+	Rattle          string `json:"rattle"`
+	SourceDateEpoch int64  `json:"sourceDateEpoch"`
+}
+
+func main() {
+	log.SetFlags(0)
+
+	err := run(os.Args[1:], os.Stdout)
+	if err != nil {
+		log.Fatalf("mkpackage: %v", err)
+	}
+}
+
+func run(args []string, stdout io.Writer) error {
+	flags := flag.NewFlagSet("mkpackage", flag.ContinueOnError)
+	versions := flags.String("versions", "versions.json", "versions.json to check against")
+	version := flags.String("version", "", "package version to build")
+	bundle := flags.String("bundle", "", "bundle .tar.zst")
+	out := flags.String("out", "", "package archive to write (.tar.gz)")
+
+	err := flags.Parse(args)
+	if err != nil {
+		return fmt.Errorf("flags: %w", err)
+	}
+
+	if *version == "" || *bundle == "" || *out == "" {
+		return fmt.Errorf("%w: -version, -bundle and -out are required", ErrBundle)
+	}
+
+	rel, err := loadRelease(*versions, *version)
+	if err != nil {
+		return err
+	}
+
+	packed, err := build(rel, *bundle)
+	if err != nil {
+		return err
+	}
+
+	err = os.WriteFile(*out, packed, outMode)
+	if err != nil {
+		return fmt.Errorf("write package: %w", err)
+	}
+
+	_, err = fmt.Fprintln(stdout, manifest.Hash(packed))
+	if err != nil {
+		return fmt.Errorf("print hash: %w", err)
+	}
+
+	return nil
+}
+
+func loadRelease(versionsPath, version string) (*release, error) {
+	raw, err := os.ReadFile(versionsPath) //nolint:gosec // a path the operator names
+	if err != nil {
+		return nil, fmt.Errorf("read versions: %w", err)
+	}
+
+	var file versionsFile
+
+	err = json.Unmarshal(raw, &file)
+	if err != nil {
+		return nil, fmt.Errorf("parse versions: %w", err)
+	}
+
+	for idx := range file.Versions {
+		if file.Versions[idx].Version == version {
+			return &file.Versions[idx], nil
+		}
+	}
+
+	return nil, fmt.Errorf("%w: %s", ErrNoVersion, version)
+}
+
+func hashFile(name string) (string, error) {
+	file, err := os.Open(name) //nolint:gosec // a path the operator names
+	if err != nil {
+		return "", fmt.Errorf("open bundle: %w", err)
+	}
+
+	digest := sha256.New()
+
+	_, err = io.Copy(digest, file)
+	if err != nil {
+		return "", errors.Join(fmt.Errorf("hash bundle: %w", err), file.Close())
+	}
+
+	var sum [sha256.Size]byte
+
+	digest.Sum(sum[:0])
+
+	return manifest.FormatHash(sum), errors.Join(file.Close())
+}
+
+func build(rel *release, bundle string) ([]byte, error) {
+	got, err := hashFile(bundle)
+	if err != nil {
+		return nil, err
+	}
+
+	if got != rel.BundleSHA256 {
+		return nil, fmt.Errorf(
+			"%w: bundle is %s, versions.json says %s",
+			ErrBundleHash,
+			got,
+			rel.BundleSHA256,
+		)
+	}
+
+	tree, err := readBundle(bundle)
+	if err != nil {
+		return nil, err
+	}
+
+	err = checkBinaries(tree, rel)
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := json.Marshal(toolchainInfo{
+		Commit:          rel.Commit,
+		Tree:            rel.Tree,
+		Source:          rel.Source,
+		SourceDateEpoch: rel.SourceDateEpoch,
+		Platform:        platform,
+		CPU:             cpu,
+		Antt:            rel.AnttSHA256,
+		Rattle:          rel.RattleSHA256,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode %s: %w", toolchainFile, err)
+	}
+
+	tree[toolchainFile] = mapFile(append(info, '\n'), fileMode)
+
+	return pack(tree, rel)
+}
+
+func pack(tree fstest.MapFS, rel *release) ([]byte, error) {
+	var plain bytes.Buffer
+
+	err := archive.Write(&plain, tree)
+	if err != nil {
+		return nil, fmt.Errorf("write source archive: %w", err)
+	}
+
+	source, err := archive.SourceHash(plain.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("hash source: %w", err)
+	}
+
+	man := manifest.Manifest{
+		Name:        packageName,
+		Version:     rel.Version,
+		Description: description,
+		License:     licence,
+		Toolchain:   rel.AnttSHA256,
+		CacheKey:    "",
+		Deps:        []manifest.Dep{},
+		Files:       []manifest.File{{Role: "source", Hash: source.Hash, Size: source.Size}},
+	}
+
+	key, code := manifest.CacheKey(man)
+	if code != "" {
+		return nil, fmt.Errorf("manifest refused: %w", code)
+	}
+
+	man.CacheKey = key
+
+	data, err := manifest.Encode(man)
+	if err != nil {
+		return nil, fmt.Errorf("manifest refused: %w", err)
+	}
+
+	tree[archive.ManifestName] = mapFile(data, fileMode)
+
+	var packed bytes.Buffer
+
+	zip, err := gzip.NewWriterLevel(&packed, gzip.BestCompression)
+	if err != nil {
+		return nil, fmt.Errorf("compress: %w", err)
+	}
+
+	err = archive.Write(zip, tree)
+	if err != nil {
+		return nil, fmt.Errorf("write archive: %w", err)
+	}
+
+	err = zip.Close()
+	if err != nil {
+		return nil, fmt.Errorf("compress: %w", err)
+	}
+
+	return packed.Bytes(), nil
+}
+
+func checkBinaries(tree fstest.MapFS, rel *release) error {
+	for name, want := range map[string]string{anttPath: rel.AnttSHA256, rattlePath: rel.RattleSHA256} {
+		file, found := tree[name]
+		if !found || file.Mode&0o100 == 0 {
+			return fmt.Errorf("%w: %s is missing or not executable", ErrBundle, name)
+		}
+
+		if got := manifest.Hash(file.Data); got != want {
+			return fmt.Errorf("%w: %s is %s, versions.json says %s", ErrBundleHash, name, got, want)
+		}
+	}
+
+	return nil
+}
+
+type link struct{ from, to string }
+
+func mapFile(data []byte, mode fs.FileMode) *fstest.MapFile {
+	return &fstest.MapFile{Data: data, Mode: mode, ModTime: time.Time{}, Sys: nil}
+}
+
+func readBundle(bundle string) (fstest.MapFS, error) {
+	file, err := os.Open(bundle) //nolint:gosec // a path the operator names
+	if err != nil {
+		return nil, fmt.Errorf("open bundle: %w", err)
+	}
+
+	tree, err := unpack(file)
+
+	return tree, errors.Join(err, file.Close())
+}
+
+type unpacked struct {
+	tree  fstest.MapFS
+	top   string
+	links []link
+}
+
+func unpack(in io.Reader) (fstest.MapFS, error) {
+	unzip, err := zstd.NewReader(in)
+	if err != nil {
+		return nil, fmt.Errorf("decompress bundle: %w", err)
+	}
+	defer unzip.Close()
+
+	reader := tar.NewReader(io.LimitReader(unzip, maxUnpacked))
+
+	head, err := reader.Next()
+	if err != nil || head.Typeflag != tar.TypeDir {
+		return nil, fmt.Errorf("%w: the bundle has no top folder", ErrBundle)
+	}
+
+	state := &unpacked{
+		tree:  fstest.MapFS{},
+		top:   strings.TrimSuffix(head.Name, "/") + "/",
+		links: nil,
+	}
+
+	for {
+		head, err = reader.Next()
+		if errors.Is(err, io.EOF) {
+			return state.tree, resolve(state.tree, state.links)
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("read bundle: %w", err)
+		}
+
+		err = state.add(head, reader)
+		if err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (u *unpacked) add(head *tar.Header, reader io.Reader) error {
+	name, ok := strings.CutPrefix(strings.TrimSuffix(head.Name, "/"), u.top)
+	if !ok || !fs.ValidPath(name) {
+		return fmt.Errorf("%w: entry %q is outside the bundle folder", ErrBundle, head.Name)
+	}
+
+	var err error
+
+	switch head.Typeflag {
+	case tar.TypeDir:
+		u.tree[name] = mapFile(nil, fs.ModeDir|execMode)
+	case tar.TypeSymlink:
+		//nolint:gosec // the joined path is checked with fs.ValidPath in resolve
+		u.links = append(u.links, link{from: name, to: path.Join(path.Dir(name), head.Linkname)})
+	case tar.TypeReg:
+		u.tree[name], err = regular(reader, head)
+	default:
+		err = fmt.Errorf("%w: entry %q is not a file, folder or link", ErrBundle, head.Name)
+	}
+
+	return err
+}
+
+func regular(reader io.Reader, head *tar.Header) (*fstest.MapFile, error) {
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return nil, fmt.Errorf("read bundle: %w", err)
+	}
+
+	mode := fs.FileMode(fileMode)
+	if head.Mode&0o100 != 0 {
+		mode = execMode
+	}
+
+	return mapFile(data, mode), nil
+}
+
+func resolve(tree fstest.MapFS, links []link) error {
+	targets := map[string]string{}
+	for _, item := range links {
+		targets[item.from] = item.to
+	}
+
+	for _, item := range links {
+		target := item.to
+
+		for hop := 0; targets[target] != "" && hop < maxLinkHops; hop++ {
+			target = targets[target]
+		}
+
+		file, found := tree[target]
+		if !found || !fs.ValidPath(target) || file.Mode.IsDir() {
+			return fmt.Errorf(
+				"%w: link %q does not lead to a file in the bundle",
+				ErrBundle,
+				item.from,
+			)
+		}
+
+		tree[item.from] = mapFile(file.Data, file.Mode)
+	}
+
+	return nil
+}
