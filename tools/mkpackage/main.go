@@ -84,7 +84,7 @@ func main() {
 
 func run(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("mkpackage", flag.ContinueOnError)
-	versions := flags.String("versions", "versions.json", "versions.json to check against")
+	versions := flags.String("versions", ".config/versions.json", "versions.json to check against")
 	version := flags.String("version", "", "package version to build")
 	bundle := flags.String("bundle", "", "bundle .tar.zst")
 	out := flags.String("out", "", "package archive to write (.tar.gz)")

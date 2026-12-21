@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version in versions.json to build.
+        description: Version in .config/versions.json to build.
         required: true
         type: string
 permissions: {}
@@ -29,13 +29,13 @@ jobs:
           cache: false
       - name: Download the bundle
         run: |
-          bundle=$(jq -er --arg v "$VERSION" '.versions[] | select(.version == $v) | .bundle' versions.json)
+          bundle=$(jq -er --arg v "$VERSION" '.versions[] | select(.version == $v) | .bundle' .config/versions.json)
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
             --pattern "$bundle" --dir "$RUNNER_TEMP/bundle"
           echo "BUNDLE=$RUNNER_TEMP/bundle/$bundle" >> "$GITHUB_ENV"
       - name: Build the package archive
         run: |
-          go run ./tools/mkpackage -versions versions.json -version "$VERSION" \
+          go run ./tools/mkpackage -versions .config/versions.json -version "$VERSION" \
             -bundle "$BUNDLE" -out "$RUNNER_TEMP/package.tar.gz" | tee "$RUNNER_TEMP/package.sha256"
       - name: Check the owner signature is committed
         run: test -s "signatures/$VERSION.sig"

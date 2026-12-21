@@ -6,7 +6,7 @@ The Rattle toolchain as the Rattlery package `rattlery/rattle-toolchain`. Go, Ap
 
 | Path | What |
 | --- | --- |
-| versions.json | Each version with its upstream commit and the sha256 of its bundle, rattle and antt. |
+| .config/versions.json | Each version with its upstream commit and the sha256 of its bundle, rattle and antt. |
 | tools/mkpackage | Verifies a bundle against versions.json and writes the package archive, the same bytes every time. |
 | .github/workflows/publish.yml | Builds the archive from the release asset. |
 | .config | Linter configs. |

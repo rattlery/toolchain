@@ -393,7 +393,7 @@ func TestToolchainJSON(t *testing.T) {
 func TestVersionsFileIsComplete(t *testing.T) {
 	t.Parallel()
 
-	rel, err := loadRelease(filepath.Join("..", "..", "versions.json"), testVersion)
+	rel, err := loadRelease(filepath.Join("..", "..", ".config", "versions.json"), testVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
