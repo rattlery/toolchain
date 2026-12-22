@@ -30,7 +30,8 @@ jobs:
             echo "::error::signatures/$VERSION.sig is missing: sign the archive offline and commit it first"
             exit 1
           }
-          rattle=$(jq -er --arg v "$VERSION" '.versions[] | select(.version == $v) | .rattleSha256' .config/versions.json)
+          rattle=$(jq -er --arg v "$VERSION" \
+            '.versions[] | select(.version == $v) | .rattleSha256' .config/versions.json)
           jq -e --arg h "$rattle" '.compiler_hash == $h and (.properties | length > 0)' \
             "signatures/$VERSION.claims.json" || {
             echo "::error::signatures/$VERSION.claims.json must list the proofs made with this rattle"
@@ -56,8 +57,9 @@ jobs:
           go run ./tools/mkpackage -versions .config/versions.json -version "$VERSION" \
             -bundle "$BUNDLE" -source "$RUNNER_TEMP/source.tar.gz" -out "$RUNNER_TEMP/package.tar.gz"
       - name: Publish
-        uses: rattlery/action@3c0ea95a275ef5f8256bbc9ca3583b7e6a271b83 # v0.2.0
+        uses: rattlery/action@12b031c77f68ba4981cf6b90f1a423473e844908 # v0.2.1
         with:
           archive: ${{ runner.temp }}/package.tar.gz
           claims: signatures/${{ inputs.version }}.claims.json
           signature: signatures/${{ inputs.version }}.sig
+          version: v0.9.0
