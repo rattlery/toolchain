@@ -1,4 +1,4 @@
-// Command mkpackage builds the toolchain package archive and claims file from a verified bundle.
+// Command mkpackage builds the toolchain package archive and claims file from a verified bundle and source.
 package main
 
 import (
@@ -47,6 +47,7 @@ const (
 
 var (
 	ErrBundleHash = errors.New("bundle does not match versions.json")
+	ErrSourceHash = errors.New("source does not match versions.json")
 	ErrNoVersion  = errors.New("version not in versions.json")
 	ErrBundle     = errors.New("bundle is not usable")
 )
@@ -60,6 +61,7 @@ type release struct {
 	BundleSHA256    string `json:"bundleSha256"`
 	AnttSHA256      string `json:"anttSha256"`
 	RattleSHA256    string `json:"rattleSha256"`
+	SourceSHA256    string `json:"sourceSha256,omitempty"`
 	SourceDateEpoch int64  `json:"sourceDateEpoch"`
 }
 
@@ -92,6 +94,11 @@ func run(args []string, stdout io.Writer) error {
 	versions := flags.String("versions", ".config/versions.json", "versions.json to check against")
 	version := flags.String("version", "", "package version to build")
 	bundle := flags.String("bundle", "", "bundle .tar.zst")
+	source := flags.String(
+		"source",
+		"",
+		"upstream source .tar.gz, for a version that pins sourceSha256",
+	)
 	out := flags.String("out", "", "package archive to write (.tar.gz), with claims.json beside it")
 
 	err := flags.Parse(args)
@@ -108,7 +115,7 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 
-	packed, err := build(rel, *bundle)
+	packed, err := build(rel, *bundle, *source)
 	if err != nil {
 		return err
 	}
@@ -178,7 +185,7 @@ type packedArchive struct {
 	data []byte
 }
 
-func build(rel *release, bundle string) (*packedArchive, error) {
+func build(rel *release, bundle, source string) (*packedArchive, error) {
 	got, err := hashFile(bundle)
 	if err != nil {
 		return nil, err
@@ -201,6 +208,13 @@ func build(rel *release, bundle string) (*packedArchive, error) {
 	err = checkBinaries(tree, rel)
 	if err != nil {
 		return nil, err
+	}
+
+	if rel.SourceSHA256 != "" {
+		err = addSource(tree, rel, source)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	info, err := json.Marshal(toolchainInfo{
@@ -379,11 +393,24 @@ func unpack(in io.Reader) (fstest.MapFS, error) {
 	}
 	defer unzip.Close()
 
-	reader := tar.NewReader(io.LimitReader(unzip, maxUnpacked))
+	state, err := readTar(io.LimitReader(unzip, maxUnpacked))
+	if err != nil {
+		return nil, err
+	}
+
+	return state.tree, resolve(state.tree, state.links)
+}
+
+func readTar(in io.Reader) (*unpacked, error) {
+	reader := tar.NewReader(in)
 
 	head, err := reader.Next()
+	if err == nil && head.Typeflag == tar.TypeXGlobalHeader {
+		head, err = reader.Next()
+	}
+
 	if err != nil || head.Typeflag != tar.TypeDir {
-		return nil, fmt.Errorf("%w: the bundle has no top folder", ErrBundle)
+		return nil, fmt.Errorf("%w: the archive has no top folder", ErrBundle)
 	}
 
 	state := &unpacked{
@@ -395,7 +422,7 @@ func unpack(in io.Reader) (fstest.MapFS, error) {
 	for {
 		head, err = reader.Next()
 		if errors.Is(err, io.EOF) {
-			return state.tree, resolve(state.tree, state.links)
+			return state, nil
 		}
 
 		if err != nil {

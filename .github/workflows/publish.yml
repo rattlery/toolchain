@@ -24,10 +24,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the owner signature is committed
+      - name: Check the claims and the owner signature are committed
         run: |
           test -s "signatures/$VERSION.sig" || {
             echo "::error::signatures/$VERSION.sig is missing: sign the archive offline and commit it first"
+            exit 1
+          }
+          rattle=$(jq -er --arg v "$VERSION" \
+            '.versions[] | select(.version == $v) | .rattleSha256' .config/versions.json)
+          jq -e --arg h "$rattle" '.compiler_hash == $h and (.properties | length > 0)' \
+            "signatures/$VERSION.claims.json" || {
+            echo "::error::signatures/$VERSION.claims.json must list the proofs made with this rattle"
             exit 1
           }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -40,13 +47,19 @@ jobs:
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
             --pattern "$bundle" --dir "$RUNNER_TEMP/bundle"
           echo "BUNDLE=$RUNNER_TEMP/bundle/$bundle" >> "$GITHUB_ENV"
+      - name: Download the upstream source
+        run: |
+          commit=$(jq -er --arg v "$VERSION" '.versions[] | select(.version == $v) | .commit' .config/versions.json)
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/source.tar.gz" \
+            "https://github.com/anthropics/rattle/archive/$commit.tar.gz"
       - name: Build the package archive
         run: |
           go run ./tools/mkpackage -versions .config/versions.json -version "$VERSION" \
-            -bundle "$BUNDLE" -out "$RUNNER_TEMP/package.tar.gz"
+            -bundle "$BUNDLE" -source "$RUNNER_TEMP/source.tar.gz" -out "$RUNNER_TEMP/package.tar.gz"
       - name: Publish
-        uses: rattlery/action@3c0ea95a275ef5f8256bbc9ca3583b7e6a271b83 # v0.2.0
+        uses: rattlery/action@12b031c77f68ba4981cf6b90f1a423473e844908 # v0.2.1
         with:
           archive: ${{ runner.temp }}/package.tar.gz
-          claims: ${{ runner.temp }}/claims.json
+          claims: signatures/${{ inputs.version }}.claims.json
           signature: signatures/${{ inputs.version }}.sig
+          version: v0.9.0
