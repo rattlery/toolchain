@@ -13,16 +13,18 @@
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
-[rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), and [Rattlery](https://rattlery.dev) is its registry. This package is the Rattle toolchain on the registry: `rattle` and `antt` for x86-64 Linux with AVX2, built from one upstream commit. Building from the official Rattle source stays the official route. This is the same build, made reproducible and signed, so rtly can fetch it like any other package and check it.
+[rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), and [Rattlery](https://rattlery.dev) is its registry. This package is the Rattle toolchain on the registry: `rattle` and `antt` for x86-64 Linux with AVX2, built from one upstream commit. From 0.1.1 it also holds the Rattle Bazel workspace in `src/rattle`, so the `local_path_override` line that rtly prints works. Building from the official Rattle source stays the official route. This is the same build, made reproducible and signed, so rtly can fetch it like any other package and check it.
 
 ```sh
 rtly toolchain install
 ```
 
-To release a version, attach its bundle to the release `v<version>`, run `go run ./tools/mkpackage -version <version> -bundle <bundle> -out package.tar.gz`, sign the archive and the `claims.json` beside it offline with `rtly sign package.tar.gz -o signatures/<version>.sig`, commit the signature and run the Publish package workflow.
+To release a version, attach its bundle to the release `v<version>`, download the [source of its commit](https://github.com/anthropics/rattle) as a `.tar.gz`, run `go run ./tools/mkpackage -version <version> -bundle <bundle> -source <source> -out package.tar.gz`, sign the archive and the `claims.json` beside it offline with `rtly sign package.tar.gz -o signatures/<version>.sig`, commit the signature and run the Publish package workflow.
 
-Every version is pinned in [versions.json](.config/versions.json): the upstream commit and the sha256 of the build bundle, `rattle` and `antt`. To check the bytes, download the bundle from this repo's release, then run `go run ./tools/mkpackage -version 0.1.0 -bundle <bundle> -out package.tar.gz`. It refuses a bundle that does not match the pinned hash and prints the hash of the package. That hash must equal the one in Rattlery's signed log, which rtly checks on every install.
+Every version is pinned in [versions.json](.config/versions.json): the upstream commit, the sha256 of the build bundle, `rattle` and `antt`, and from 0.1.1 the sha256 of the files taken from the source. To check the bytes, download the bundle from this repo's release and the source of the commit, then run `go run ./tools/mkpackage -version 0.1.1 -bundle <bundle> -source <source> -out package.tar.gz` (0.1.0 takes no `-source`). It refuses a bundle or source that does not match the pinned hash and prints the hash of the package. That hash must equal the one in Rattlery's signed log, which rtly checks on every install.
 
 [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
+
+The workspace is upstream's, without tests and examples. It has no `build/checked`, so a build proves the standard library itself and `--define checked=take` does not work. It has one change: `con.rs` in antt's refiner is `constructors.rs`, since Windows reserves the name.
 
 Licensed under Apache-2.0.

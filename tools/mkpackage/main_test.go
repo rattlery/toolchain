@@ -130,6 +130,7 @@ func newRelease(bundle []byte) *release {
 		AnttSHA256:      sha(anttBody),
 		RattleSHA256:    sha(rattleBody),
 		SourceDateEpoch: 1797533965,
+		SourceSHA256:    "",
 	}
 }
 
@@ -362,6 +363,114 @@ func TestEscapingLinkRefused(t *testing.T) {
 	_, err := runBuild(t, fix.versions, fix.bundle)
 	if !errors.Is(err, ErrBundle) {
 		t.Fatalf("got %v, want ErrBundle", err)
+	}
+}
+
+const lockedFile = "x86/antt/X86/Init.antt"
+
+func sourceBytes(t *testing.T) []byte {
+	t.Helper()
+
+	var packed bytes.Buffer
+
+	zip := gzip.NewWriter(&packed)
+
+	_, err := zip.Write(tarBytes(t, []member{
+		folderMember(""),
+		fileMember("rattle/logic/linux/table/model.lock", "0f  "+lockedFile+"\n", 0o644),
+		linkMember("rattle/library/std/src/lib.rt", "../../../third_party/lib.rt"),
+		fileMember("rattle/library/std/tests/t.rt", "test", 0o644),
+		fileMember("rattle/third_party/lib.rt", "adapted", 0o644),
+		fileMember("antt/crates/antt-refiner/src/lib.rs", "//! doc\nmod con;\n", 0o644),
+		fileMember("antt/crates/antt-refiner/src/con.rs", "constructors", 0o644),
+		fileMember("x86-model/"+lockedFile, "locked", 0o644),
+		fileMember("x86-model/x86/antt/Unused.antt", "unused", 0o644),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = zip.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return packed.Bytes()
+}
+
+type sourced struct {
+	fixture
+
+	source string
+}
+
+func withSource(t *testing.T) sourced {
+	t.Helper()
+
+	fix := fixtureFor(t, fakeMembers())
+	source := filepath.Join(t.TempDir(), "source.tar.gz")
+
+	err := os.WriteFile(source, sourceBytes(t), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := selectSource(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fix.rel.SourceSHA256, err = treeHash(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return sourced{fixture: fix, source: source}
+}
+
+func TestSourceAddsWorkspace(t *testing.T) {
+	t.Parallel()
+
+	fix := withSource(t)
+
+	packed, err := build(fix.rel, fix.bundle, fix.source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files := unpackFiles(t, packed.data)
+	refiner := "src/rattle/antt/crates/antt-refiner/src/"
+
+	for name, want := range map[string]string{
+		"src/rattle/library/std/src/lib.rt": "adapted",
+		"src/rattle/build/rattle":           rattleBody,
+		"src/x86-model/" + lockedFile:       "locked",
+		refiner + "constructors.rs":         "constructors",
+		refiner + "lib.rs":                  "//! doc\n" + renamed,
+	} {
+		if files[name] != want {
+			t.Errorf("%s is %q, want %q", name, files[name], want)
+		}
+	}
+
+	for _, name := range []string{
+		"src/rattle/library/std/tests/t.rt", "src/x86-model/x86/antt/Unused.antt", refiner + "con.rs",
+	} {
+		if _, found := files[name]; found {
+			t.Errorf("%s should be left out", name)
+		}
+	}
+}
+
+func TestWrongSourceRefused(t *testing.T) {
+	t.Parallel()
+
+	fix := withSource(t)
+	fix.rel.SourceSHA256 = sha("another source")
+
+	_, err := build(fix.rel, fix.bundle, fix.source)
+	if !errors.Is(err, ErrSourceHash) {
+		t.Fatalf("got %v, want ErrSourceHash", err)
 	}
 }
 

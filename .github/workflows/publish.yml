@@ -40,10 +40,15 @@ jobs:
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
             --pattern "$bundle" --dir "$RUNNER_TEMP/bundle"
           echo "BUNDLE=$RUNNER_TEMP/bundle/$bundle" >> "$GITHUB_ENV"
+      - name: Download the upstream source
+        run: |
+          commit=$(jq -er --arg v "$VERSION" '.versions[] | select(.version == $v) | .commit' .config/versions.json)
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/source.tar.gz" \
+            "https://github.com/anthropics/rattle/archive/$commit.tar.gz"
       - name: Build the package archive
         run: |
           go run ./tools/mkpackage -versions .config/versions.json -version "$VERSION" \
-            -bundle "$BUNDLE" -out "$RUNNER_TEMP/package.tar.gz"
+            -bundle "$BUNDLE" -source "$RUNNER_TEMP/source.tar.gz" -out "$RUNNER_TEMP/package.tar.gz"
       - name: Publish
         uses: rattlery/action@3c0ea95a275ef5f8256bbc9ca3583b7e6a271b83 # v0.2.0
         with:
