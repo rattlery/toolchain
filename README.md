@@ -13,7 +13,7 @@
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
-[rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), and [Rattlery](https://rattlery.dev) is its registry. This package is the Rattle toolchain on the registry: `rattle` and `antt` for x86-64 Linux with AVX2, built from one upstream commit. From 0.1.1 it also holds the Rattle Bazel workspace in `src/rattle`, so the `local_path_override` line that rtly prints works. Building from the official Rattle source stays the official route. This is the same build, made reproducible and signed, so rtly can fetch it like any other package and check it.
+[rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), and [Rattlery](https://rattlery.dev) is its registry. This package is the Rattle toolchain on the registry: `rattle` and `antt` for x86-64 Linux with AVX2, built from one upstream commit. From 0.1.1 it also holds the Rattle Bazel workspace in `src/rattle`. It does not store `rattle` twice: copy `src` to a folder you can write to, copy `bin/rattle` to `rattle/build/rattle` there and point `local_path_override` at that `rattle` folder. Building from the official Rattle source stays the official route. This is the same build, made reproducible and signed, so rtly can fetch it like any other package and check it.
 
 ```sh
 rtly toolchain install
@@ -25,6 +25,6 @@ Every version is pinned in [versions.json](.config/versions.json): the upstream 
 
 [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
-The workspace is upstream's, without tests and examples. It has no `build/checked`, so a build proves the standard library itself and `--define checked=take` does not work. It has one change: `con.rs` in antt's refiner is `constructors.rs`, since Windows reserves the name.
+The workspace is upstream's, without tests and examples (Rust test modules included). It has no `build/checked`, so a build proves the standard library itself and `--define checked=take` does not work. It has one change: `con.rs` in antt's refiner is `constructors.rs`, since Windows reserves the name.
 
 Licensed under Apache-2.0.

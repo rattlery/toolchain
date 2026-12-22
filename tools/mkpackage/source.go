@@ -49,7 +49,6 @@ func addSource(tree fstest.MapFS, rel *release, source string) error {
 	}
 
 	maps.Copy(tree, files)
-	tree[workspace+"build/rattle"] = tree[rattlePath]
 
 	return nil
 }
@@ -203,7 +202,9 @@ func takenFromAntt(name string) bool {
 	part, _, _ := strings.Cut(name, "/")
 
 	switch part {
-	case "crates", "kernels", "lib":
+	case "crates":
+		return !unused(name) && !testModule(name)
+	case "kernels", "lib":
 		return !unused(name)
 	case "port":
 		used := strings.HasPrefix(name, "port/collections/") ||
@@ -228,6 +229,13 @@ func unused(name string) bool {
 	}
 
 	return false
+}
+
+func testModule(name string) bool {
+	_, inSource, found := strings.Cut(name, "/src/")
+
+	return found && (path.Base(inSource) == "tests.rs" ||
+		slices.Contains(strings.Split(path.Dir(inSource), "/"), "tests"))
 }
 
 func isNotice(name string) bool {

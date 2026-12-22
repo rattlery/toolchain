@@ -383,6 +383,8 @@ func sourceBytes(t *testing.T) []byte {
 		fileMember("rattle/third_party/lib.rt", "adapted", 0o644),
 		fileMember("antt/crates/antt-refiner/src/lib.rs", "//! doc\nmod con;\n", 0o644),
 		fileMember("antt/crates/antt-refiner/src/con.rs", "constructors", 0o644),
+		fileMember("antt/crates/antt-refiner/src/drive/tests.rs", "test", 0o644),
+		fileMember("antt/crates/antt-refiner/src/tests/a.rs", "test", 0o644),
 		fileMember("x86-model/"+lockedFile, "locked", 0o644),
 		fileMember("x86-model/x86/antt/Unused.antt", "unused", 0o644),
 	}))
@@ -442,11 +444,9 @@ func TestSourceAddsWorkspace(t *testing.T) {
 	refiner := "src/rattle/antt/crates/antt-refiner/src/"
 
 	for name, want := range map[string]string{
-		"src/rattle/library/std/src/lib.rt": "adapted",
-		"src/rattle/build/rattle":           rattleBody,
-		"src/x86-model/" + lockedFile:       "locked",
-		refiner + "constructors.rs":         "constructors",
-		refiner + "lib.rs":                  "//! doc\n" + renamed,
+		"src/rattle/library/std/src/lib.rt": "adapted", "src/x86-model/" + lockedFile: "locked",
+		refiner + "constructors.rs": "constructors",
+		refiner + "lib.rs":          "//! doc\n" + renamed,
 	} {
 		if files[name] != want {
 			t.Errorf("%s is %q, want %q", name, files[name], want)
@@ -455,6 +455,7 @@ func TestSourceAddsWorkspace(t *testing.T) {
 
 	for _, name := range []string{
 		"src/rattle/library/std/tests/t.rt", "src/x86-model/x86/antt/Unused.antt", refiner + "con.rs",
+		"src/rattle/build/rattle", refiner + "drive/tests.rs", refiner + "tests/a.rs",
 	} {
 		if _, found := files[name]; found {
 			t.Errorf("%s should be left out", name)
