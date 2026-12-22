@@ -4,7 +4,7 @@
   toolchain
 </h1>
 
-<p align="center">The Rattle toolchain as a Rattlery package: the official build of rattle and antt, reproducible and signed, installed with one command.</p>
+<p align="center">The Rattle toolchain as a Rattlery package: rattle and antt, reproducible and signed, installed with one command.</p>
 
 <p align="center">
   <a href="https://github.com/rattlery/toolchain/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/toolchain/ci.yml?branch=main&style=flat&label=CI"></a>
@@ -13,18 +13,43 @@
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
-[rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), and [Rattlery](https://rattlery.dev) is its registry. This package is the Rattle toolchain on the registry: `rattle` and `antt` for x86-64 Linux with AVX2, built from one upstream commit. From 0.1.1 it also holds the Rattle Bazel workspace in `src/rattle`. `rtly toolchain install` (0.8.0 or newer) sets up a copy you can build from and prints the `local_path_override` line for it. Building from the official Rattle source stays the official route. This is the same build, made reproducible and signed, so rtly can fetch it like any other package and check it.
+[rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), like pip, uv or cargo, and [Rattlery](https://rattlery.dev) is its registry. `rattlery/rattle-toolchain` is the compiler on that registry: `rattle`, `antt` and the Bazel workspace with the standard library. It runs on x86-64 Linux with AVX2.
 
 ```sh
+curl -fsSL https://rattlery.dev/install.sh | sh
 rtly toolchain install
 ```
 
-To release a version, attach its bundle to the release `v<version>`, download the [source of its commit](https://github.com/anthropics/rattle) as a `.tar.gz`, run `go run ./tools/mkpackage -version <version> -bundle <bundle> -source <source> -out package.tar.gz`, put the claims of a real proof run in `signatures/<version>.claims.json`, sign offline with `rtly sign package.tar.gz --claims signatures/<version>.claims.json -o signatures/<version>.sig`, commit both and run the Publish package workflow.
+The install prints the `PATH` line for the compiler and the `local_path_override` line for Bazel. `rtly toolchain pin 0.1.1` keeps a project on one version.
 
-Every version is pinned in [versions.json](.config/versions.json): the upstream commit, the sha256 of the build bundle, `rattle` and `antt`, and from 0.1.1 the sha256 of the files taken from the source. To check the bytes, download the bundle from this repo's release and the source of the commit, then run `go run ./tools/mkpackage -version 0.1.1 -bundle <bundle> -source <source> -out package.tar.gz` (0.1.0 takes no `-source`). It refuses a bundle or source that does not match the pinned hash and prints the hash of the package. That hash must equal the one in Rattlery's signed log, which rtly checks on every install.
+## Proofs
+
+Version 0.1.1 lists 5,990 properties of the standard library. 5,983 are proved and 7 are assumed, with no axioms. 2,280 stand on their own. The rest assume modules of `core`, and most of those `alloc` too, that are marked unproved. `std` has such modules as well.
+
+The [package page](https://rattlery.dev/packages/rattlery/rattle-toolchain) lists every property and Rattlery's re-check of them.
+
+## Versions
+
+[versions.json](.config/versions.json) pins each version to one upstream commit. It holds the sha256 of the build bundle, `rattle`, `antt` and, from 0.1.1, the files taken from the source.
+
+From 0.1.2 the workspace also holds the three public logics, the `base`, `lemmas`, `limits` and `pool` libraries, and Rattle's own examples.
+
+A newer upstream commit is a new version. Add its entry and attach its bundle to the release `v<version>`. Build the archive, save the claims of a real proof run and sign it offline with `rtly sign`. Then commit `signatures/` and run the Publish package workflow.
+
+## Verify
+
+Rebuild the package with Go and compare the hash:
+
+```sh
+git clone https://github.com/rattlery/toolchain && cd toolchain
+curl -fsSLO https://github.com/rattlery/toolchain/releases/download/v0.1.1/rattle-toolchain-3237c1496bb7-x86_64-linux.tar.zst
+curl -fsSL -o source.tar.gz https://github.com/anthropics/rattle/archive/3237c1496bb7566637d2bacf51c67d8c984d4e56.tar.gz
+go run ./tools/mkpackage -version 0.1.1 -bundle rattle-toolchain-*.tar.zst -source source.tar.gz -out package.tar.gz
+curl -fsSL https://files.rattlery.com/index/rattlery/rattle-toolchain
+```
+
+The printed hash equals the `sha256` of 0.1.1 in the index, the one in Rattlery's signed log that rtly checks on every install. The workspace is upstream's without tests and examples, with `con.rs` in antt's refiner named `constructors.rs` since Windows reserves the name. A build with it proves the standard library itself, so leave out `--define checked=take`.
 
 [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
-
-The workspace is upstream's, without tests and examples (Rust test modules included). Of the compiler's own source it holds only the three public logics (`front_logic`, `backend_logic`, `logic`) and the `base`, `lemmas`, `limits` and `pool` libraries. It has no `build/checked`, so a build proves the standard library itself and `--define checked=take` does not work. It has one change: `con.rs` in antt's refiner is `constructors.rs`, since Windows reserves the name.
 
 Licensed under Apache-2.0.
