@@ -23,7 +23,6 @@ const (
 	refiner   = workspace + "antt/crates/antt-refiner/src/"
 	renamed   = "// Modified by Rattlery: con.rs is constructors.rs, since Windows reserves the name.\n" +
 		"#[path = \"constructors.rs\"]\nmod con;\n"
-	modelLock = "rattle/logic/linux/table/model.lock"
 )
 
 var ErrSource = errors.New("source is not usable")
@@ -140,20 +139,25 @@ func renameReserved(files fstest.MapFS) error {
 }
 
 func lockedModel(all *unpacked) (map[string]bool, error) {
-	lock, found := all.tree[modelLock]
-	if !found {
-		return nil, fmt.Errorf("%w: %s is missing", ErrSource, modelLock)
-	}
-
 	locked := map[string]bool{}
 
-	for line := range strings.Lines(string(lock.Data)) {
-		_, name, ok := strings.Cut(strings.TrimSpace(line), "  ")
-		if !ok {
-			return nil, fmt.Errorf("%w: bad line in %s", ErrSource, modelLock)
+	for _, lockPath := range []string{
+		"rattle/logic/linux/table/model.lock",
+		"rattle/compiler/backend/refinement/model/source/model.lock",
+	} {
+		lock, found := all.tree[lockPath]
+		if !found {
+			return nil, fmt.Errorf("%w: %s is missing", ErrSource, lockPath)
 		}
 
-		locked["x86-model/"+name] = true
+		for line := range strings.Lines(string(lock.Data)) {
+			_, name, ok := strings.Cut(strings.TrimSpace(line), "  ")
+			if !ok {
+				return nil, fmt.Errorf("%w: bad line in %s", ErrSource, lockPath)
+			}
+
+			locked["x86-model/"+name] = true
+		}
 	}
 
 	return locked, nil
@@ -180,6 +184,8 @@ func takenFromRattle(name string) bool {
 	switch part {
 	case "bazel", "library", "logic":
 		return !unused(name)
+	case "compiler":
+		return takenFromCompiler(name)
 	case "third_party":
 		return isNotice(name)
 	}
@@ -193,9 +199,44 @@ func takenFromRattle(name string) bool {
 		"LICENSE",
 		"NOTICE",
 		"antt/BUILD.bazel",
+		"tests/BUILD.bazel",
+		"tests/defs.bzl",
 	}
 
 	return slices.Contains(roots, name)
+}
+
+func takenFromCompiler(name string) bool {
+	if name == "compiler/BUILD.bazel" {
+		return true
+	}
+
+	used := slices.ContainsFunc([]string{
+		"backend/abi/layout/usable/",
+		"backend/abi/tables/assembly/",
+		"backend/abi/tables/cache/",
+		"backend/abi/tables/model/",
+		"backend/abi/tables/runtime/",
+		"backend/passes/atomics/theory/",
+		"backend/passes/common/routines/",
+		"backend/passes/common/theory/",
+		"backend/passes/optimize/plans/",
+		"backend/passes/prune/theory/",
+		"backend/passes/quick-specialize/theory/",
+		"backend/passes/recursion/theory/",
+		"backend/passes/statics/theory/",
+		"backend/refinement/behavior/",
+		"backend/refinement/function/",
+		"backend/refinement/instances/",
+		"backend/refinement/model/",
+		"backend/refinement/threads/",
+		"base/",
+		"lemmas/",
+		"limits/",
+		"pool/",
+	}, func(folder string) bool { return strings.HasPrefix(name, "compiler/"+folder) })
+
+	return used && !unused(name)
 }
 
 func takenFromAntt(name string) bool {

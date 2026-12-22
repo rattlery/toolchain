@@ -25,6 +25,6 @@ Every version is pinned in [versions.json](.config/versions.json): the upstream 
 
 [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
-The workspace is upstream's, without tests and examples (Rust test modules included). It has no `build/checked`, so a build proves the standard library itself and `--define checked=take` does not work. It has one change: `con.rs` in antt's refiner is `constructors.rs`, since Windows reserves the name.
+The workspace is upstream's, without tests and examples (Rust test modules included). Of the compiler's own source it holds only the three public logics (`front_logic`, `backend_logic`, `logic`) and the `base`, `lemmas`, `limits` and `pool` libraries. It has no `build/checked`, so a build proves the standard library itself and `--define checked=take` does not work. It has one change: `con.rs` in antt's refiner is `constructors.rs`, since Windows reserves the name.
 
 Licensed under Apache-2.0.
