@@ -13,13 +13,13 @@
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
-[rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), and [Rattlery](https://rattlery.dev) is its registry. This package is the Rattle toolchain on the registry: `rattle` and `antt` for x86-64 Linux with AVX2, built from one upstream commit. From 0.1.1 it also holds the Rattle Bazel workspace in `src/rattle`. It does not store `rattle` twice: copy `src` to a folder you can write to, copy `bin/rattle` to `rattle/build/rattle` there and point `local_path_override` at that `rattle` folder. Building from the official Rattle source stays the official route. This is the same build, made reproducible and signed, so rtly can fetch it like any other package and check it.
+[rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), and [Rattlery](https://rattlery.dev) is its registry. This package is the Rattle toolchain on the registry: `rattle` and `antt` for x86-64 Linux with AVX2, built from one upstream commit. From 0.1.1 it also holds the Rattle Bazel workspace in `src/rattle`. `rtly toolchain install` (0.8.0 or newer) sets up a copy you can build from and prints the `local_path_override` line for it. Building from the official Rattle source stays the official route. This is the same build, made reproducible and signed, so rtly can fetch it like any other package and check it.
 
 ```sh
 rtly toolchain install
 ```
 
-To release a version, attach its bundle to the release `v<version>`, download the [source of its commit](https://github.com/anthropics/rattle) as a `.tar.gz`, run `go run ./tools/mkpackage -version <version> -bundle <bundle> -source <source> -out package.tar.gz`, sign the archive and the `claims.json` beside it offline with `rtly sign package.tar.gz -o signatures/<version>.sig`, commit the signature and run the Publish package workflow.
+To release a version, attach its bundle to the release `v<version>`, download the [source of its commit](https://github.com/anthropics/rattle) as a `.tar.gz`, run `go run ./tools/mkpackage -version <version> -bundle <bundle> -source <source> -out package.tar.gz`, put the claims of a real proof run in `signatures/<version>.claims.json`, sign offline with `rtly sign package.tar.gz --claims signatures/<version>.claims.json -o signatures/<version>.sig`, commit both and run the Publish package workflow.
 
 Every version is pinned in [versions.json](.config/versions.json): the upstream commit, the sha256 of the build bundle, `rattle` and `antt`, and from 0.1.1 the sha256 of the files taken from the source. To check the bytes, download the bundle from this repo's release and the source of the commit, then run `go run ./tools/mkpackage -version 0.1.1 -bundle <bundle> -source <source> -out package.tar.gz` (0.1.0 takes no `-source`). It refuses a bundle or source that does not match the pinned hash and prints the hash of the package. That hash must equal the one in Rattlery's signed log, which rtly checks on every install.
 
