@@ -186,8 +186,10 @@ func takenFromRattle(name string) bool {
 		return !unused(name)
 	case "compiler":
 		return takenFromCompiler(name)
+	case "examples":
+		return !unused(strings.TrimPrefix(name, "examples/"))
 	case "third_party":
-		return isNotice(name)
+		return isNotice(name) || usedByExamples(name)
 	}
 
 	roots := []string{
@@ -204,6 +206,13 @@ func takenFromRattle(name string) bool {
 	}
 
 	return slices.Contains(roots, name)
+}
+
+func usedByExamples(name string) bool {
+	used := strings.HasPrefix(name, "third_party/adler2/checksum/") ||
+		strings.HasPrefix(name, "third_party/lean-zip/")
+
+	return used && !unused(name)
 }
 
 func takenFromCompiler(name string) bool {

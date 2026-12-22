@@ -392,6 +392,14 @@ func sourceBytes(t *testing.T) []byte {
 		fileMember("rattle/tests/defs.bzl", "rules", 0o644),
 		fileMember("rattle/tests/program/main.rt", "test", 0o644),
 		fileMember("x86-model/"+backendFile, "backend", 0o644),
+		fileMember("rattle/examples/zlib/inflate/BUILD.bazel", "example", 0o644),
+		linkMember(
+			"rattle/examples/zlib/inflate/src/tables.rt",
+			"../../../../third_party/fdeflate/tables.rt",
+		),
+		fileMember("rattle/third_party/fdeflate/tables.rt", "linked", 0o644),
+		fileMember("rattle/examples/zlib/tests/t.rt", "test", 0o644),
+		fileMember("rattle/third_party/lean-zip/lean_inflate/BUILD.bazel", "needed", 0o644),
 		linkMember("rattle/library/std/src/lib.rt", "../../../third_party/lib.rt"),
 		fileMember("rattle/library/std/tests/t.rt", "test", 0o644),
 		fileMember("rattle/third_party/lib.rt", "adapted", 0o644),
@@ -463,6 +471,9 @@ func TestSourceAddsWorkspace(t *testing.T) {
 		refiner + "lib.rs":                    "//! doc\n" + renamed,
 		"src/x86-model/" + backendFile:        "backend",
 		"src/rattle/compiler/pool/src/lib.rt": "pool", "src/rattle/tests/defs.bzl": "rules",
+		"src/rattle/examples/zlib/inflate/BUILD.bazel":             "example",
+		"src/rattle/examples/zlib/inflate/src/tables.rt":           "linked",
+		"src/rattle/third_party/lean-zip/lean_inflate/BUILD.bazel": "needed",
 	} {
 		if files[name] != want {
 			t.Errorf("%s is %q, want %q", name, files[name], want)
@@ -474,6 +485,7 @@ func TestSourceAddsWorkspace(t *testing.T) {
 		"src/rattle/build/rattle", refiner + "drive/tests.rs", refiner + "tests/a.rs",
 		"src/rattle/compiler/pool/tests/t.rt", "src/rattle/compiler/syntax/src/lib.rt",
 		"src/rattle/tests/program/main.rt",
+		"src/rattle/examples/zlib/tests/t.rt", "src/rattle/third_party/fdeflate/tables.rt",
 	} {
 		if _, found := files[name]; found {
 			t.Errorf("%s should be left out", name)
