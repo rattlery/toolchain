@@ -32,6 +32,8 @@ The [package page](https://rattlery.dev/packages/github.com/rattlery/rattle-tool
 
 [versions.json](.config/versions.json) pins each version to one upstream commit. It holds the sha256 of the build bundle, `rattle`, `antt` and, from 0.1.1, the files taken from the source.
 
+From 0.1.2 the workspace also holds the three public logics, the `base`, `lemmas`, `limits` and `pool` libraries, and Rattle's own examples.
+
 A newer upstream commit is a new version. Add its entry and attach its bundle to the release `v<version>`. Build the archive, save the claims of a real proof run and sign it offline with `rtly sign`. Then commit `signatures/` and run the Publish package workflow.
 
 ## Verify
