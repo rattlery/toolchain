@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	packageName   = "rattlery/rattle-toolchain"
+	packageName   = "github.com/rattlery/rattle-toolchain"
 	description   = "Rattle toolchain for x86-64 Linux with AVX2: rattle and antt, built from the upstream source"
 	licence       = "Apache-2.0"
 	platform      = "x86_64-linux"
