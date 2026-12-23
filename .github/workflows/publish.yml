@@ -57,9 +57,9 @@ jobs:
           go run ./tools/mkpackage -versions .config/versions.json -version "$VERSION" \
             -bundle "$BUNDLE" -source "$RUNNER_TEMP/source.tar.gz" -out "$RUNNER_TEMP/package.tar.gz"
       - name: Publish
-        uses: rattlery/action@5e2135b595effd25b7af56672db7ff50c8c527c5 # v0.3.0
+        uses: rattlery/action@a4d0bd0eaafd2812792021f276a031a72a882453 # v0.4.2
         with:
           archive: ${{ runner.temp }}/package.tar.gz
           claims: signatures/${{ inputs.version }}.claims.json
           signature: signatures/${{ inputs.version }}.sig
-          version: v0.9.0
+          version: v0.13.0

@@ -1,6 +1,6 @@
 # toolchain
 
-The Rattle toolchain as the Rattlery package `rattlery/rattle-toolchain`. Go, Apache-2.0. Holds no binaries: a version table, the program that turns a verified bundle into the package archive, and the workflow that publishes it.
+The Rattle toolchain as the Rattlery package `github.com/rattlery/rattle-toolchain`. Go, Apache-2.0. Holds no binaries: a version table, the program that turns a verified bundle into the package archive, and the workflow that publishes it.
 
 ## Where things are
 
