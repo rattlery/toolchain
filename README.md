@@ -4,7 +4,7 @@
   toolchain
 </h1>
 
-<p align="center">The Rattle toolchain as a Rattlery package: rattle and antt, reproducible and signed, installed with one command.</p>
+<p align="center">The Rattle toolchain as a Rattlery package: rattle and antt built from Anthropic's source, reproducible and signed, installed with one command.</p>
 
 <p align="center">
   <a href="https://github.com/rattlery/toolchain/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/toolchain/ci.yml?branch=main&style=flat&label=CI"></a>
