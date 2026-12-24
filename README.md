@@ -20,11 +20,11 @@ curl -fsSL https://rattlery.dev/install.sh | sh
 rtly toolchain install
 ```
 
-The install prints the `PATH` line for the compiler and the `local_path_override` line for Bazel. `rtly toolchain pin 0.1.1` keeps a project on one version.
+The install prints the `PATH` line for the compiler and the `local_path_override` line for Bazel. `rtly toolchain pin 0.1.2` keeps a project on one version.
 
 ## Proofs
 
-Version 0.1.1 lists 5,990 properties of the standard library. 5,983 are proved and 7 are assumed, with no axioms. 2,280 stand on their own. The rest assume modules of `core`, and most of those `alloc` too, that are marked unproved. `std` has such modules as well.
+Version 0.1.2 has 6,166 of 6,177 listed properties proved, with no axioms. Many of them assume modules of `core` and `alloc` that are marked unproved. `std` has such modules as well.
 
 The [package page](https://rattlery.dev/packages/github.com/rattlery/rattle-toolchain) lists every property and Rattlery's re-check of them.
 
