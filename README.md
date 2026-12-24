@@ -38,17 +38,21 @@ A newer upstream commit is a new version. Add its entry and attach its bundle to
 
 ## Verify
 
-Rebuild version 0.1.1 with Go and compare the hash. It was published under the short name `rattlery/rattle-toolchain`, so build it from the commit that used that name:
+Rebuild the newest version and compare the hash. This needs git, curl, jq and Go, and no Rattle build:
 
 ```sh
-git clone https://github.com/rattlery/toolchain && cd toolchain && git checkout e1bdbe3
-curl -fsSLO https://github.com/rattlery/toolchain/releases/download/v0.1.1/rattle-toolchain-3237c1496bb7-x86_64-linux.tar.zst
-curl -fsSL -o source.tar.gz https://github.com/anthropics/rattle/archive/3237c1496bb7566637d2bacf51c67d8c984d4e56.tar.gz
-go run ./tools/mkpackage -version 0.1.1 -bundle rattle-toolchain-*.tar.zst -source source.tar.gz -out package.tar.gz
-curl -fsSL https://files.rattlery.com/index/github.com/rattlery/rattle-toolchain
+git clone https://github.com/rattlery/toolchain && cd toolchain
+index=$(curl -fsSL https://files.rattlery.com/index/github.com/rattlery/rattle-toolchain)
+version=$(echo "$index" | jq -r .vers | sort -V | tail -n 1)
+git checkout "v$version"
+pin() { jq -r --arg v "$version" ".versions[] | select(.version == \$v).$1" .config/versions.json; }
+curl -fsSLO "https://github.com/rattlery/toolchain/releases/download/v$version/$(pin bundle)"
+curl -fsSL -o source.tar.gz "https://github.com/anthropics/rattle/archive/$(pin commit).tar.gz"
+go run ./tools/mkpackage -version "$version" -bundle "$(pin bundle)" -source source.tar.gz -out package.tar.gz
+echo "$index" | jq -r --arg v "$version" 'select(.vers == $v).sha256'
 ```
 
-The printed hash equals the `sha256` of 0.1.1 in the index, the one in Rattlery's signed log that rtly checks on every install. The workspace is upstream's without tests and examples, with `con.rs` in antt's refiner named `constructors.rs` since Windows reserves the name. A build with it proves the standard library itself, so leave out `--define checked=take`.
+The last two lines of output are the same hash. One is what you built. The other is in Rattlery's signed log, which rtly checks on every install. The workspace is upstream's without tests and examples, with `con.rs` in antt's refiner named `constructors.rs` since Windows reserves the name. A build with it proves the standard library itself, so leave out `--define checked=take`.
 
 [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
