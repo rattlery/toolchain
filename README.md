@@ -36,6 +36,8 @@ From 0.1.2 the workspace also holds the three public logics, the `base`, `lemmas
 
 A newer upstream commit is a new version. Add its entry and attach its bundle to the release `v<version>`. Build the archive, save the claims of a real proof run and sign it offline with `rtly sign`. Then commit `signatures/` and run the Publish package workflow.
 
+A version can also pin the built standard library: [docs/std.md](docs/std.md) has the steps.
+
 ## Verify
 
 Rebuild the newest version and compare the hash. This needs git, curl, jq and Go, and no Rattle build:
@@ -48,7 +50,8 @@ git checkout "v$version"
 pin() { jq -r --arg v "$version" ".versions[] | select(.version == \$v).$1" .config/versions.json; }
 curl -fsSLO "https://github.com/rattlery/toolchain/releases/download/v$version/$(pin bundle)"
 curl -fsSL -o source.tar.gz "https://github.com/anthropics/rattle/archive/$(pin commit).tar.gz"
-go run ./tools/mkpackage -version "$version" -bundle "$(pin bundle)" -source source.tar.gz -out package.tar.gz
+std=; [ "$(pin std)" = null ] || { std=std.tar.zst; curl -fsSLO "https://github.com/rattlery/toolchain/releases/download/v$version/$std"; }
+go run ./tools/mkpackage -version "$version" -bundle "$(pin bundle)" -source source.tar.gz ${std:+-std "$std"} -out package.tar.gz
 echo "$index" | jq -r --arg v "$version" 'select(.vers == $v).sha256'
 ```
 

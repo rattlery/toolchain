@@ -131,6 +131,7 @@ func newRelease(bundle []byte) *release {
 		RattleSHA256:    sha(rattleBody),
 		SourceDateEpoch: 1797533965,
 		SourceSHA256:    "",
+		Std:             nil,
 	}
 }
 
@@ -184,7 +185,7 @@ func runBuild(t *testing.T, versions, bundle string) (built, error) {
 	t.Helper()
 
 	out := filepath.Join(t.TempDir(), "package.tar.gz")
-	args := []string{"-versions", versions, "-version", testVersion, "-bundle", bundle, "-out", out}
+	args := []string{"-versions", versions, "-version", testVersion, "-bundle", bundle, outArg, out}
 
 	var stdout bytes.Buffer
 
