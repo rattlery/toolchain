@@ -65,13 +65,22 @@ func runStd(args []string, stdout io.Writer) error {
 	second := flags.String("second", "", "disk cache of the second, separate build")
 	out := flags.String("out", "", "std.tar.zst to write")
 	actions := flags.Int("actions", sharedActions, "shared actions the file must hold")
+	verify := flags.String(
+		"verify",
+		"",
+		"std.tar.zst to validate against -record, instead of packing",
+	)
+	record := flags.String("record", "", "std.json of the file -verify names")
 
 	err := flags.Parse(args)
 	if err != nil {
 		return fmt.Errorf("flags: %w", err)
 	}
 
-	if *first == "" || *second == "" || *out == "" {
+	switch {
+	case *verify != "":
+		return verifyStd(*record, *verify)
+	case *first == "" || *second == "" || *out == "":
 		return fmt.Errorf("%w: -first, -second and -out are required", ErrStd)
 	}
 
@@ -89,7 +98,11 @@ func runStd(args []string, stdout io.Writer) error {
 		return err
 	}
 
-	err = json.NewEncoder(stdout).Encode(info)
+	return printStd(stdout, info)
+}
+
+func printStd(stdout io.Writer, info *stdInfo) error {
+	err := json.NewEncoder(stdout).Encode(info)
 	if err != nil {
 		return fmt.Errorf("print std: %w", err)
 	}
@@ -415,56 +428,4 @@ func checkStd(rel *release, name string) error {
 	}
 
 	return checkInside(rel, name)
-}
-
-// checkInside wants the version's compiler in the file and the pinned unpacked size.
-func checkInside(rel *release, name string) error {
-	compiler := strings.TrimPrefix(rel.RattleSHA256, "sha256:")
-	if !entryName.MatchString(compiler) {
-		return fmt.Errorf("%w: rattleSha256 is %q", ErrStd, rel.RattleSHA256)
-	}
-
-	file, err := os.Open(name) //nolint:gosec // a path the operator names
-	if err != nil {
-		return fmt.Errorf("open std: %w", err)
-	}
-
-	defer file.Close() //nolint:errcheck // only read
-
-	unzip, err := zstd.NewReader(file)
-	if err != nil {
-		return fmt.Errorf("read std: %w", err)
-	}
-
-	defer unzip.Close()
-
-	reader := tar.NewReader(unzip)
-	total, found := int64(0), false
-
-	for {
-		head, nextErr := reader.Next()
-		if errors.Is(nextErr, io.EOF) {
-			break
-		}
-
-		if nextErr != nil {
-			return fmt.Errorf("read std: %w", nextErr)
-		}
-
-		total += head.Size
-		found = found || head.Name == entryPath(casDir, compiler)
-	}
-
-	if !found {
-		return fmt.Errorf("%w: the file was not built with rattle %s", ErrStd, compiler)
-	}
-
-	if total != rel.Std.UnpackedSize {
-		return fmt.Errorf(
-			"%w: it unpacks to %d bytes, versions.json says %d",
-			ErrStd, total, rel.Std.UnpackedSize,
-		)
-	}
-
-	return nil
 }

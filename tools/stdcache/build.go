@@ -18,6 +18,16 @@ func buildStd(ctx context.Context, opts *options, stdout io.Writer) error {
 		return err
 	}
 
+	err = preflight(ctx, bazelVersion, buildNeeds, filepath.Dir(opts.work))
+	if err != nil {
+		return err
+	}
+
+	err = os.Mkdir(opts.work, dirMode)
+	if err != nil {
+		return fmt.Errorf("work folder: %w", err)
+	}
+
 	err = prepare(ctx, opts.work, opts.rtly)
 	if err != nil {
 		return err
@@ -141,12 +151,9 @@ func pack(ctx context.Context, opts *options, caches [2]string) (*record, error)
 
 // describe notes the machine and the Bazel the file was made with.
 func describe(ctx context.Context, got *record, project string) error {
-	cmd := exec.CommandContext(ctx, "bazel", "--version")
-	cmd.Dir = project
-
-	version, err := cmd.Output()
+	version, err := bazelSays(ctx, project)
 	if err != nil {
-		return fmt.Errorf("bazel version: %w", err)
+		return err
 	}
 
 	info, err := os.ReadFile("/proc/cpuinfo")
@@ -154,7 +161,12 @@ func describe(ctx context.Context, got *record, project string) error {
 		return fmt.Errorf("CPU model: %w", err)
 	}
 
-	got.Bazel = strings.TrimPrefix(strings.TrimSpace(string(version)), "bazel ")
+	got.Machine, err = machineID(machineFile)
+	if err != nil {
+		return err
+	}
+
+	got.Bazel = version
 	got.CPU = cpuModel(string(info))
 	got.User, err = currentUser()
 

@@ -61,6 +61,12 @@ jobs:
           if [ -n "$std" ]; then
             sha=$(jq -er .sha256 <<<"$std")
             want="200 $(jq -er .size <<<"$std")"
+            jq -e --arg sha "$sha" \
+              '.sha256 == $sha and .cacheHits == 56 and .builder.machine != .checker.machine' \
+              "signatures/$VERSION.std-check.json" >/dev/null || {
+              echo "::error::signatures/$VERSION.std-check.json must show a second machine's check of this file"
+              exit 1
+            }
             url="https://files.rattlery.com/std/${sha#sha256:}"
             got=$(curl -sS --head --retry 3 -o /dev/null \
               -w '%{http_code} %header{content-length}' "$url")

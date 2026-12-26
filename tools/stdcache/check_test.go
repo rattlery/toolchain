@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,26 +78,68 @@ func TestUnpackLaysOutTheCache(t *testing.T) {
 	}
 }
 
-func TestEveryStandardLibraryActionMustHit(t *testing.T) {
+func spawned(output, runner, key string) string {
+	return fmt.Sprintf(`{"listedOutputs":["bazel-out/k8-fastbuild/bin/%s"],"runner":%q,
+		"cacheHit":%t,"digest":{"hash":%q}}`, output, runner, runner == "disk cache hit", key)
+}
+
+func TestEveryEntryAndActionMustHit(t *testing.T) {
 	t.Parallel()
 
-	const (
-		hit = `{"listedOutputs":["bazel-out/k8-fastbuild/bin/external/rattle+/a"],
-			"runner":"disk cache hit","cacheHit":true}`
-		ran = `{"listedOutputs":["bazel-out/k8-fastbuild/bin/external/rattle+/b"],
-			"runner":"linux-sandbox"}`
-		own = `{"listedOutputs":["bazel-out/k8-fastbuild/bin/demo"],"runner":"linux-sandbox"}`
-	)
+	hit := spawned("external/rattle+/a", "disk cache hit", "a")
+	ran := spawned("external/rattle+/b", "linux-sandbox", "b")
+	own := spawned("demo", "linux-sandbox", "c")
 
-	err := allHits(strings.NewReader(hit+own), 1)
+	err := allHits(strings.NewReader(hit+own), []string{"a"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for what, log := range map[string]string{"one ran": hit + ran, "one absent": hit} {
-		err = allHits(strings.NewReader(log), 2)
+	for what, log := range map[string]string{
+		"one ran": hit + ran, "one absent": hit, "another entry": hit + hit,
+	} {
+		err = allHits(strings.NewReader(log), []string{"a", "b"})
 		if !errors.Is(err, ErrStd) {
 			t.Errorf("%s: got %v, want ErrStd", what, err)
+		}
+	}
+}
+
+func TestTheBuilderCannotCheckItsOwnFile(t *testing.T) {
+	t.Parallel()
+
+	idFile := filepath.Join(t.TempDir(), "machine-id")
+
+	err := os.WriteFile(idFile, []byte("abc\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mine, err := machineID(idFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := &record{
+		Std: stdInfo{
+			SHA256:       "",
+			Size:         0,
+			UnpackedSize: 0,
+		},
+		Version:        "1.2.3",
+		CompilerSHA256: "",
+		Rtly:           "",
+		Bazel:          "",
+		CPU:            "c",
+		User:           "u",
+		Machine:        mine,
+	}
+	for _, machine := range []string{mine, ""} {
+		want.Machine = machine
+
+		_, err = otherMachine(want, idFile)
+		if !errors.Is(err, ErrStd) {
+			t.Errorf("machine %q: got %v, want ErrStd", machine, err)
 		}
 	}
 }

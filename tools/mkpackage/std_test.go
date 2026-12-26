@@ -232,6 +232,57 @@ func TestStdPinnedMustBeNamed(t *testing.T) {
 	}
 }
 
+func TestStdFileWithABlobTooManyOrTooFewRefused(t *testing.T) {
+	t.Parallel()
+
+	root := cache(t, "1s")
+
+	shared, err := compareBuilds(root, cache(t, "1s"), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blob(t, root, "stray")
+
+	stray := entryPath(casDir, actionKey("stray"))
+	compiler := entryPath(casDir, actionKey("interface"))
+
+	for what, files := range map[string][]string{
+		"unnamed": slices.Sorted(slices.Values(append(slices.Clone(shared.files), stray))),
+		"missing": slices.DeleteFunc(slices.Clone(shared.files), func(name string) bool {
+			return strings.HasPrefix(name, casDir) && name != compiler
+		}),
+	} {
+		out := filepath.Join(t.TempDir(), "std.tar.zst")
+
+		var packed bytes.Buffer
+
+		total, err := packStd(root, files, &packed)
+		if err == nil {
+			err = os.WriteFile(out, packed.Bytes(), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		rel := new(release)
+		rel.RattleSHA256 = sha("interface")
+
+		rel.Std, err = hashSized(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		rel.Std.UnpackedSize = total
+
+		err = checkStd(rel, out)
+		if !errors.Is(err, ErrStd) {
+			t.Errorf("%s: got %v, want ErrStd", what, err)
+		}
+	}
+}
+
 func pinnedBy(t *testing.T, got made) *stdInfo {
 	t.Helper()
 

@@ -4,6 +4,8 @@
 //
 //	stdcache build -rtly VERSION -version VERSION [-work DIR]
 //	stdcache check -std FILE -record FILE [-work DIR]
+//
+// check writes std-check.json into its work folder, and clears that folder when run again.
 package main
 
 import (
@@ -27,8 +29,11 @@ const (
 	buildMode = "build"
 	checkMode = "check"
 	stdFile   = "std.tar.zst"
-	dirMode   = 0o750
-	fileMode  = 0o600
+	checkFile = "std-check.json"
+	// Marks a work folder of check as its own and names the cache folder it made.
+	markFile = ".stdcache-check"
+	dirMode  = 0o750
+	fileMode = 0o600
 
 	defaultJobs   = 6
 	sharedActions = 56
@@ -48,6 +53,7 @@ type record struct {
 	Rtly           string  `json:"rtly"`
 	Bazel          string  `json:"bazel"`
 	CPU            string  `json:"cpu"`
+	Machine        string  `json:"machine"`
 	User           string  `json:"user"`
 	Std            stdInfo `json:"std"`
 }
@@ -88,9 +94,9 @@ func parse(mode string, args []string) (*options, error) {
 	flags := flag.NewFlagSet("stdcache "+mode, flag.ContinueOnError)
 	flags.StringVar(&opts.work, "work", "std-work", "new folder for the builds")
 	flags.IntVar(&opts.jobs, "jobs", defaultJobs, "Bazel jobs")
-	flags.IntVar(&opts.actions, "actions", sharedActions, "shared actions the file holds")
 
 	if mode == buildMode {
+		flags.IntVar(&opts.actions, "actions", sharedActions, "shared actions the file holds")
 		flags.StringVar(&opts.rtly, "rtly", "", "rtly version to build with")
 		flags.StringVar(&opts.version, "version", "", "published toolchain version to build with")
 		flags.StringVar(&opts.versions, "versions", ".config/versions.json", "versions.json")
@@ -120,17 +126,12 @@ func parse(mode string, args []string) (*options, error) {
 	return opts, nil
 }
 
-// prepare makes the work folder and installs the pinned rtly and the toolchain for it.
+// prepare installs the pinned rtly and the toolchain for it into the work folder.
 func prepare(ctx context.Context, work, rtly string, first ...string) error {
-	err := os.Mkdir(work, dirMode)
-	if err != nil {
-		return fmt.Errorf("work folder: %w", err)
-	}
-
 	bin := filepath.Join(work, "bin")
 	number := strings.TrimPrefix(rtly, "v")
 
-	err = command(ctx, "", []string{"GOBIN=" + bin}, "go", "install",
+	err := command(ctx, "", []string{"GOBIN=" + bin}, "go", "install",
 		"-ldflags=-X=main.version="+number, "github.com/rattlery/rtly/cmd/rtly@v"+number)
 	if err != nil {
 		return err
