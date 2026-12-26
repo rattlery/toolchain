@@ -12,6 +12,8 @@ import (
 const (
 	resultFile     = 2
 	resultFolder   = 3
+	resultStdout   = 6
+	resultStderr   = 8
 	resultFileLink = 10
 	resultDirLink  = 11
 	resultLink     = 12
@@ -192,11 +194,17 @@ func outputPaths(data []byte) ([]string, error) {
 	return found, nil
 }
 
-// parseAction refuses all but successful outputs and the times Bazel records for them.
+// parseAction refuses all but successful, silent outputs and the times Bazel records for them.
 func parseAction(data []byte) (*action, error) {
 	fields, err := expect(data, map[protowire.Number]rule{
 		resultFile: many, resultFolder: many, resultMetadata: once,
+		resultStdout: once, resultStderr: once,
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	err = checkSilent(fields[resultStdout], fields[resultStderr])
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +233,26 @@ func parseAction(data []byte) (*action, error) {
 	}
 
 	return got, nil
+}
+
+// Bazel names the empty blob for an action that printed nothing.
+func checkSilent(streams ...[]field) error {
+	for _, stream := range streams {
+		if len(stream) == 0 {
+			continue
+		}
+
+		printed, err := parseDigest(stream)
+		if err != nil {
+			return err
+		}
+
+		if printed != (digest{hash: emptyHash, size: 0}) {
+			return fmt.Errorf("%w: an action printed output", ErrStd)
+		}
+	}
+
+	return nil
 }
 
 func checkTimes(data []byte) error {

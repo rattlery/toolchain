@@ -80,7 +80,16 @@ func entry(t *testing.T, root, name, output, body, timing string) {
 	t.Helper()
 
 	file := append(part(outputPath, []byte(output)), part(fileDigest, blob(t, root, body))...)
-	result := append(part(resultFile, file), times(timing)...)
+	silent := append(part(digestHash, []byte(emptyHash)), varint(digestSize, 0)...)
+	result := slices.Concat(
+		part(
+			resultFile,
+			file,
+		),
+		part(resultStdout, silent),
+		part(resultStderr, silent),
+		times(timing),
+	)
 	put(t, root, acDir, actionKey(name), result)
 }
 
