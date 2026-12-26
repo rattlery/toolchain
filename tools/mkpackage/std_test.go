@@ -199,6 +199,39 @@ func TestStdIsTheSameEveryTime(t *testing.T) {
 	}
 }
 
+func TestStdLeavesOutWhenAndWhereItRan(t *testing.T) {
+	t.Parallel()
+
+	var files [2][]byte
+
+	for idx, timing := range []string{"1s", "2s"} {
+		got, err := makeStd(t, cache(t, timing), cache(t, timing))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		files[idx], err = os.ReadFile(got.out)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if !bytes.Equal(files[0], files[1]) {
+		t.Fatal("inputs that differ only in execution_metadata gave other bytes")
+	}
+}
+
+func TestStdPinnedMustBeNamed(t *testing.T) {
+	t.Parallel()
+
+	rel := pinned(t).rel
+
+	err := checkStd(rel, "")
+	if !errors.Is(err, ErrStd) {
+		t.Fatalf("got %v, want ErrStd", err)
+	}
+}
+
 func pinnedBy(t *testing.T, got made) *stdInfo {
 	t.Helper()
 
@@ -228,12 +261,16 @@ func TestStdHoldsOnlySharedEntries(t *testing.T) {
 	total := int64(0)
 
 	for _, name := range names {
-		stat, err := os.Stat(filepath.Join(first, name))
+		data, err := os.ReadFile(filepath.Join(first, name)) //nolint:gosec // a file of this test
+		if err == nil && strings.HasPrefix(name, acDir) {
+			data, err = dropMetadata(data)
+		}
+
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		total += stat.Size()
+		total += int64(len(data))
 	}
 
 	// Two actions, the interface, the tree and the file in it.

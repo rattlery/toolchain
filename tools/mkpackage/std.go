@@ -20,12 +20,13 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 // 49 actions of the standard library, 6 of the logic and 1 that copies rattle.
 const sharedActions = 56
 
-// run.sh writes it after each build, with the id Bazel ran under.
+// tools/stdcache writes it after each build, with the id Bazel ran under.
 const invocationFile = "invocation_id"
 
 // Bazel never stores or asks for the empty blob.
@@ -323,38 +324,54 @@ func packStd(root string, files []string, out io.Writer) (int64, error) {
 }
 
 func addFile(writer *tar.Writer, root, name string) (int64, error) {
-	file, err := os.Open(filepath.Join(root, name)) //nolint:gosec // a checked digest name
+	data, err := os.ReadFile(filepath.Join(root, name)) //nolint:gosec // a checked digest name
 	if err != nil {
 		return 0, fmt.Errorf("pack %s: %w", name, err)
 	}
 
-	defer file.Close() //nolint:errcheck // only read
-
-	stat, err := file.Stat()
-	if err != nil {
-		return 0, fmt.Errorf("pack %s: %w", name, err)
+	if strings.HasPrefix(name, acDir+"/") {
+		data, err = dropMetadata(data)
+		if err != nil {
+			return 0, fmt.Errorf("pack %s: %w", name, err)
+		}
+	} else if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != path.Base(name) {
+		return 0, fmt.Errorf("%w: %s does not match its name", ErrStd, name)
 	}
 
 	err = writer.WriteHeader(&tar.Header{ //nolint:exhaustruct_v5 // the rest stays zero
-		Typeflag: tar.TypeReg, Name: name, Size: stat.Size(), Mode: fileMode,
+		Typeflag: tar.TypeReg, Name: name, Size: int64(len(data)), Mode: fileMode,
 		ModTime: time.Unix(0, 0), Format: tar.FormatUSTAR,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("pack %s: %w", name, err)
 	}
 
-	sum := sha256.New()
-
-	_, err = io.Copy(io.MultiWriter(writer, sum), file)
+	_, err = writer.Write(data)
 	if err != nil {
 		return 0, fmt.Errorf("pack %s: %w", name, err)
 	}
 
-	if strings.HasPrefix(name, casDir+"/") && hex.EncodeToString(sum.Sum(nil)) != path.Base(name) {
-		return 0, fmt.Errorf("%w: %s does not match its name", ErrStd, name)
+	return int64(len(data)), nil
+}
+
+// Bazel puts where and when an action ran into its metadata, which no second build repeats.
+func dropMetadata(data []byte) ([]byte, error) {
+	kept := make([]byte, 0, len(data))
+
+	for len(data) > 0 {
+		number, _, size := protowire.ConsumeField(data)
+		if size < 0 {
+			return nil, fmt.Errorf("%w: a broken entry", ErrStd)
+		}
+
+		if number != resultMetadata {
+			kept = append(kept, data[:size]...)
+		}
+
+		data = data[size:]
 	}
 
-	return stat.Size(), nil
+	return kept, nil
 }
 
 func hashSized(name string) (*stdInfo, error) {
@@ -372,11 +389,15 @@ func hashSized(name string) (*stdInfo, error) {
 }
 
 func checkStd(rel *release, name string) error {
+	pinned := rel.Std
+	if name == "" && pinned != nil {
+		return fmt.Errorf("%w: versions.json pins a file: name it with -%s", ErrStd, stdFlag)
+	}
+
 	if name == "" {
 		return nil
 	}
 
-	pinned := rel.Std
 	if pinned == nil {
 		return fmt.Errorf("%w: versions.json pins no %s for this version", ErrStd, stdFlag)
 	}
