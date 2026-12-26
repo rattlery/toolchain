@@ -131,6 +131,7 @@ func newRelease(bundle []byte) *release {
 		RattleSHA256:    sha(rattleBody),
 		SourceDateEpoch: 1797533965,
 		SourceSHA256:    "",
+		Std:             nil,
 	}
 }
 

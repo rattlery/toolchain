@@ -52,10 +52,17 @@ jobs:
           commit=$(jq -er --arg v "$VERSION" '.versions[] | select(.version == $v) | .commit' .config/versions.json)
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/source.tar.gz" \
             "https://github.com/anthropics/rattle/archive/$commit.tar.gz"
+      - name: Download the standard library file
+        run: |
+          if jq -e --arg v "$VERSION" '.versions[] | select(.version == $v) | .std' .config/versions.json >/dev/null; then
+            gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+              --pattern std.tar.zst --dir "$RUNNER_TEMP/bundle"
+            echo "STD=$RUNNER_TEMP/bundle/std.tar.zst" >> "$GITHUB_ENV"
+          fi
       - name: Build the package archive
         run: |
           go run ./tools/mkpackage -versions .config/versions.json -version "$VERSION" \
-            -bundle "$BUNDLE" -source "$RUNNER_TEMP/source.tar.gz" -out "$RUNNER_TEMP/package.tar.gz"
+            -bundle "$BUNDLE" -source "$RUNNER_TEMP/source.tar.gz" ${STD:+-std "$STD"} -out "$RUNNER_TEMP/package.tar.gz"
       - name: Pack it below the hub's 100 MB upload limit
         run: |
           sudo apt-get update -qq

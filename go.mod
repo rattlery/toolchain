@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/klauspost/compress v1.21.0
 	github.com/rattlery/core v0.0.0-20261223113037-aea3d486eb85
+	google.golang.org/protobuf v1.36.12
 )
 
 require (

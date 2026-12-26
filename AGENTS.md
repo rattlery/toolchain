@@ -7,7 +7,7 @@ The Rattle toolchain as the Rattlery package `github.com/rattlery/rattle-toolcha
 | Path | What |
 | --- | --- |
 | .config/versions.json | Each version with its upstream commit and the sha256 of its bundle, rattle and antt. |
-| tools/mkpackage | Verifies a bundle against versions.json and writes the package archive and claims.json, the same bytes every time. |
+| tools/mkpackage | Verifies a bundle against versions.json and writes the package archive and claims.json, the same bytes every time. `mkpackage std` compares two Bazel disk caches and packs the shared entries as std.tar.zst. |
 | .github/workflows/publish.yml | Builds the archive from the release asset and publishes it. |
 | .config | Linter configs. |
 

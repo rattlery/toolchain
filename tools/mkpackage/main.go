@@ -53,16 +53,17 @@ var (
 )
 
 type release struct {
-	Version         string `json:"version"`
-	Commit          string `json:"commit"`
-	Tree            string `json:"tree"`
-	Source          string `json:"source"`
-	Bundle          string `json:"bundle"`
-	BundleSHA256    string `json:"bundleSha256"`
-	AnttSHA256      string `json:"anttSha256"`
-	RattleSHA256    string `json:"rattleSha256"`
-	SourceSHA256    string `json:"sourceSha256,omitempty"`
-	SourceDateEpoch int64  `json:"sourceDateEpoch"`
+	Std             *stdInfo `json:"std,omitempty"`
+	Version         string   `json:"version"`
+	Commit          string   `json:"commit"`
+	Tree            string   `json:"tree"`
+	Source          string   `json:"source"`
+	Bundle          string   `json:"bundle"`
+	BundleSHA256    string   `json:"bundleSha256"`
+	AnttSHA256      string   `json:"anttSha256"`
+	RattleSHA256    string   `json:"rattleSha256"`
+	SourceSHA256    string   `json:"sourceSha256,omitempty"`
+	SourceDateEpoch int64    `json:"sourceDateEpoch"`
 }
 
 type versionsFile struct {
@@ -70,14 +71,15 @@ type versionsFile struct {
 }
 
 type toolchainInfo struct {
-	Commit          string `json:"commit"`
-	Tree            string `json:"tree"`
-	Source          string `json:"source"`
-	Platform        string `json:"platform"`
-	CPU             string `json:"cpu"`
-	Antt            string `json:"antt"`
-	Rattle          string `json:"rattle"`
-	SourceDateEpoch int64  `json:"sourceDateEpoch"`
+	Std             *stdInfo `json:"std,omitempty"`
+	Commit          string   `json:"commit"`
+	Tree            string   `json:"tree"`
+	Source          string   `json:"source"`
+	Platform        string   `json:"platform"`
+	CPU             string   `json:"cpu"`
+	Antt            string   `json:"antt"`
+	Rattle          string   `json:"rattle"`
+	SourceDateEpoch int64    `json:"sourceDateEpoch"`
 }
 
 func main() {
@@ -90,6 +92,14 @@ func main() {
 }
 
 func run(args []string, stdout io.Writer) error {
+	if len(args) > 0 && args[0] == stdFlag {
+		return runStd(args[1:], stdout)
+	}
+
+	return runPackage(args, stdout)
+}
+
+func runPackage(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("mkpackage", flag.ContinueOnError)
 	versions := flags.String("versions", ".config/versions.json", "versions.json to check against")
 	version := flags.String("version", "", "package version to build")
@@ -99,6 +109,7 @@ func run(args []string, stdout io.Writer) error {
 		"",
 		"upstream source .tar.gz, for a version that pins sourceSha256",
 	)
+	std := flags.String(stdFlag, "", "std.tar.zst to check against versions.json")
 	out := flags.String("out", "", "package archive to write (.tar.gz), with claims.json beside it")
 
 	err := flags.Parse(args)
@@ -110,7 +121,7 @@ func run(args []string, stdout io.Writer) error {
 		return fmt.Errorf("%w: -version, -bundle and -out are required", ErrBundle)
 	}
 
-	rel, err := loadRelease(*versions, *version)
+	rel, err := pinnedRelease(*versions, *version, *std)
 	if err != nil {
 		return err
 	}
@@ -138,6 +149,15 @@ func run(args []string, stdout io.Writer) error {
 	return nil
 }
 
+func pinnedRelease(versionsPath, version, std string) (*release, error) {
+	rel, err := loadRelease(versionsPath, version)
+	if err != nil {
+		return nil, err
+	}
+
+	return rel, checkStd(rel.Std, std)
+}
+
 func loadRelease(versionsPath, version string) (*release, error) {
 	raw, err := os.ReadFile(versionsPath) //nolint:gosec // a path the operator names
 	if err != nil {
@@ -163,14 +183,14 @@ func loadRelease(versionsPath, version string) (*release, error) {
 func hashFile(name string) (string, error) {
 	file, err := os.Open(name) //nolint:gosec // a path the operator names
 	if err != nil {
-		return "", fmt.Errorf("open bundle: %w", err)
+		return "", fmt.Errorf("open file: %w", err)
 	}
 
 	digest := sha256.New()
 
 	_, err = io.Copy(digest, file)
 	if err != nil {
-		return "", errors.Join(fmt.Errorf("hash bundle: %w", err), file.Close())
+		return "", errors.Join(fmt.Errorf("hash file: %w", err), file.Close())
 	}
 
 	var sum [sha256.Size]byte
@@ -226,6 +246,7 @@ func build(rel *release, bundle, source string) (*packedArchive, error) {
 		CPU:             cpu,
 		Antt:            rel.AnttSHA256,
 		Rattle:          rel.RattleSHA256,
+		Std:             rel.Std,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode %s: %w", toolchainFile, err)

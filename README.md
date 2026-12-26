@@ -36,6 +36,8 @@ From 0.1.2 the workspace also holds the three public logics, the `base`, `lemmas
 
 A newer upstream commit is a new version. Add its entry and attach its bundle to the release `v<version>`. Build the archive, save the claims of a real proof run and sign it offline with `rtly sign`. Then commit `signatures/` and run the Publish package workflow.
 
+A version can also pin the built standard library. Build it twice on separate folders, run `go run ./tools/mkpackage std -first <cache> -second <cache> -out std.tar.zst`, attach the file to the release and put the printed object in the entry as `std`.
+
 ## Verify
 
 Rebuild the newest version and compare the hash. This needs git, curl, jq and Go, and no Rattle build:
