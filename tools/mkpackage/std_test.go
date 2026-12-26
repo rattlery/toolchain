@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,6 +53,26 @@ func blob(t *testing.T, root, body string) []byte {
 	return append(part(digestHash, []byte(key)), protowire.AppendVarint(size, uint64(len(body)))...)
 }
 
+func varint(number protowire.Number, value uint64) []byte {
+	return protowire.AppendVarint(protowire.AppendTag(nil, number, protowire.VarintType), value)
+}
+
+// times is the execution metadata, with a start that differs from build to build.
+func times(timing string) []byte {
+	return part(resultMetadata, part(7, varint(stampSeconds, uint64(timing[0]))))
+}
+
+func builtBy(t *testing.T, root, id string) {
+	t.Helper()
+
+	name := filepath.Join(root, invocationFile)
+
+	err := os.WriteFile(name, []byte(id+"\n"), 0o600) //nolint:gosec // a folder of this test
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func actionKey(name string) string { return strings.TrimPrefix(sha(name), "sha256:") }
 
 // entry writes one action with one output file, as a build would.
@@ -59,7 +80,7 @@ func entry(t *testing.T, root, name, output, body, timing string) {
 	t.Helper()
 
 	file := append(part(outputPath, []byte(output)), part(fileDigest, blob(t, root, body))...)
-	result := append(part(resultFile, file), part(9, []byte(timing))...)
+	result := append(part(resultFile, file), times(timing)...)
 	put(t, root, acDir, actionKey(name), result)
 }
 
@@ -79,12 +100,20 @@ func cache(t *testing.T, timing string) string {
 	t.Helper()
 
 	root := t.TempDir()
+	sum := actionKey(root)
+	builtBy(t, root, sum[:8]+"-"+sum[8:12]+"-"+sum[12:16]+"-"+sum[16:20]+"-"+sum[20:32])
 	entry(t, root, "std", stdOutput+"std.rti", "interface", timing)
 	folderEntry(t, root, "logic", stdOutput+"logic", "theorem")
 	entry(t, root, "own", "bazel-out/k8-fastbuild/bin/demo.rti", "mine "+timing, timing)
 
 	return root
 }
+
+const (
+	firstArg  = "-first"
+	secondArg = "-second"
+	outArg    = "-out"
+)
 
 type made struct{ out, printed string }
 
@@ -96,7 +125,7 @@ func makeStd(t *testing.T, first, second string) (made, error) {
 	var stdout bytes.Buffer
 
 	err := run(
-		[]string{stdFlag, "-first", first, "-second", second, "--out", out, "-actions", "2"},
+		[]string{stdFlag, firstArg, first, secondArg, second, "--out", out, "-actions", "2"},
 		&stdout,
 	)
 
@@ -175,7 +204,9 @@ func pinnedBy(t *testing.T, got made) *stdInfo {
 
 	info := new(stdInfo)
 
-	err := json.Unmarshal([]byte(got.printed), info)
+	_, object, _ := strings.Cut(got.printed, "\n")
+
+	err := json.Unmarshal([]byte(object), info)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,10 +292,10 @@ func TestStdRefused(t *testing.T) {
 func TestStdWrongCountRefused(t *testing.T) {
 	t.Parallel()
 
-	root := cache(t, "1s")
+	first, second := cache(t, "1s"), cache(t, "1s")
 	out := filepath.Join(t.TempDir(), "std.tar.zst")
 
-	err := run([]string{stdFlag, "-first", root, "-second", root, "--out", out}, io.Discard)
+	err := run([]string{stdFlag, firstArg, first, secondArg, second, "--out", out}, io.Discard)
 
 	_, statErr := os.Stat(out)
 	if !errors.Is(err, ErrStd) || !errors.Is(statErr, fs.ErrNotExist) {
@@ -272,17 +303,33 @@ func TestStdWrongCountRefused(t *testing.T) {
 	}
 }
 
-func TestStdPinnedInToolchainJSON(t *testing.T) {
-	t.Parallel()
+type versioned struct {
+	rel *release
+	out string
+}
+
+// pinned is a std file and the version that pins it, whose compiler is the file "interface".
+func pinned(t *testing.T) versioned {
+	t.Helper()
 
 	got, err := makeStd(t, cache(t, "1s"), cache(t, "1s"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	fix := fixtureFor(t, fakeMembers())
+	rel := new(release)
+	rel.RattleSHA256 = sha("interface")
+	rel.Std = pinnedBy(t, got)
 
-	fix.rel.Std = pinnedBy(t, got)
+	return versioned{rel: rel, out: got.out}
+}
+
+func TestStdPinnedInToolchainJSON(t *testing.T) {
+	t.Parallel()
+
+	rel := pinned(t).rel
+	fix := fixtureFor(t, fakeMembers())
+	fix.rel.Std = rel.Std
 
 	packed, err := build(fix.rel, fix.bundle, "")
 	if err != nil {
@@ -299,16 +346,191 @@ func TestStdPinnedInToolchainJSON(t *testing.T) {
 	if info.Std == nil || *info.Std != *fix.rel.Std {
 		t.Fatalf("toolchain.json says %+v", info.Std)
 	}
+}
 
-	err = checkStd(fix.rel.Std, got.out)
+func TestStdCheckedAgainstTheVersion(t *testing.T) {
+	t.Parallel()
+
+	made := pinned(t)
+	rel, out := made.rel, made.out
+
+	err := checkStd(rel, out)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, pinned := range []*stdInfo{nil, {SHA256: sha("other"), Size: fix.rel.Std.Size, UnpackedSize: 0}} {
-		err = checkStd(pinned, got.out)
+	for name, spoil := range map[string]func(rel *release){
+		"no std pinned":  func(rel *release) { rel.Std = nil },
+		"another file":   func(rel *release) { rel.Std.SHA256 = sha("other") },
+		"other compiler": func(rel *release) { rel.RattleSHA256 = sha("newer rattle") },
+		"unpacked size":  func(rel *release) { rel.Std.UnpackedSize = 1 },
+	} {
+		wrong, std := *rel, *rel.Std
+		wrong.Std = &std
+		spoil(&wrong)
+
+		err = checkStd(&wrong, out)
 		if !errors.Is(err, ErrStd) {
-			t.Fatalf("got %v, want ErrStd", err)
+			t.Errorf("%s: got %v, want ErrStd", name, err)
 		}
+	}
+}
+
+// output is one output file of the shared action "std", with fields added to it.
+func output(t *testing.T, root string, extra ...[]byte) []byte {
+	t.Helper()
+
+	file := append(
+		part(outputPath, []byte(stdOutput+"std.rti")),
+		part(fileDigest, blob(t, root, "interface"))...)
+
+	return part(resultFile, append(file, slices.Concat(extra...)...))
+}
+
+func named(name string, data []byte) []byte {
+	return append(part(nodeName, []byte(name)), part(nodeDigest, data)...)
+}
+
+func digestOf(body string, size uint64) []byte {
+	return append(part(digestHash, []byte(actionKey(body))), varint(digestSize, size)...)
+}
+
+// Parts of an entry that no successful shared build writes.
+func unexpectedParts() map[string]func(t *testing.T, root string) []byte {
+	return map[string]func(t *testing.T, root string) []byte{
+		"a path listed twice": func(t *testing.T, root string) []byte {
+			t.Helper()
+
+			return append(output(t, root), output(t, root)...)
+		},
+		"inline bytes": func(t *testing.T, root string) []byte {
+			t.Helper()
+
+			return output(t, root, part(5, []byte("interface")))
+		},
+		"a log": func(t *testing.T, root string) []byte {
+			t.Helper()
+
+			return append(output(t, root), part(8, blob(t, root, "/home/x/first"))...)
+		},
+		"a host name": func(t *testing.T, root string) []byte {
+			t.Helper()
+
+			return append(output(t, root), part(resultMetadata, part(1, []byte("builder-7")))...)
+		},
+		"an unknown field": func(t *testing.T, root string) []byte {
+			t.Helper()
+
+			return append(output(t, root), part(15, []byte("x"))...)
+		},
+		"a link": func(t *testing.T, root string) []byte {
+			t.Helper()
+
+			return append(
+				output(t, root),
+				part(resultLink, part(outputPath, []byte(stdOutput+"l")))...)
+		},
+	}
+}
+
+// Digests and folders that do not hold what they say.
+func unexpectedBlobs() map[string]func(t *testing.T, root string) []byte {
+	return map[string]func(t *testing.T, root string) []byte{
+		"a missing blob of size 0": func(t *testing.T, _ string) []byte {
+			t.Helper()
+
+			return part(resultFile, append(
+				part(outputPath, []byte(stdOutput+"gone")),
+				part(fileDigest, digestOf("never stored", 0))...))
+		},
+		"a wrong blob size": func(t *testing.T, root string) []byte {
+			t.Helper()
+			blob(t, root, "interface")
+
+			return part(resultFile, append(
+				part(outputPath, []byte(stdOutput+"std.rti")),
+				part(fileDigest, digestOf("interface", 99999))...))
+		},
+		"a name twice in a folder": func(t *testing.T, root string) []byte {
+			t.Helper()
+
+			file := part(directoryFile, named("a", blob(t, root, "theorem")))
+			tree := part(treeRoot, append(file, file...))
+
+			return part(resultFolder, append(
+				part(outputPath, []byte(stdOutput+"std.rti")),
+				part(folderTree, blob(t, root, string(tree)))...))
+		},
+	}
+}
+
+// Both builds get the same entry, so only the rule under test can refuse it.
+func TestStdRefusesWhatItDoesNotExpect(t *testing.T) {
+	t.Parallel()
+
+	cases := unexpectedParts()
+	maps.Copy(cases, unexpectedBlobs())
+
+	for name, result := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			first, second := cache(t, "1s"), cache(t, "2s")
+			for _, root := range []string{first, second} {
+				put(t, root, acDir, actionKey("std"), result(t, root))
+			}
+
+			_, err := makeStd(t, first, second)
+			if !errors.Is(err, ErrStd) {
+				t.Fatalf("got %v, want ErrStd", err)
+			}
+		})
+	}
+}
+
+func TestStdWantsTwoBuilds(t *testing.T) {
+	t.Parallel()
+
+	same := cache(t, "1s")
+	copied, unnamed := cache(t, "1s"), cache(t, "1s")
+
+	//nolint:gosec // a file of this test
+	id, err := os.ReadFile(filepath.Join(same, invocationFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	builtBy(t, copied, strings.TrimSpace(string(id)))
+	builtBy(t, unnamed, "")
+
+	for name, second := range map[string]string{
+		"the same folder": same, "a copy": copied, "no id": unnamed,
+	} {
+		_, err = makeStd(t, same, second)
+		if !errors.Is(err, ErrStd) {
+			t.Errorf("%s: got %v, want ErrStd", name, err)
+		}
+	}
+}
+
+func TestStdWithNothingSharedRefused(t *testing.T) {
+	t.Parallel()
+
+	first, second := cache(t, "1s"), cache(t, "1s")
+	for _, root := range []string{first, second} {
+		err := os.RemoveAll(filepath.Join(root, acDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		entry(t, root, "own", "bazel-out/k8-fastbuild/bin/demo.rti", "mine", "1s")
+	}
+
+	err := run([]string{
+		stdFlag, firstArg, first, secondArg, second,
+		outArg, filepath.Join(t.TempDir(), "std.tar.zst"), "-actions", "0",
+	}, io.Discard)
+	if !errors.Is(err, ErrStd) {
+		t.Fatalf("got %v, want ErrStd", err)
 	}
 }

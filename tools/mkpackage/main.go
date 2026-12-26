@@ -155,7 +155,7 @@ func pinnedRelease(versionsPath, version, std string) (*release, error) {
 		return nil, err
 	}
 
-	return rel, checkStd(rel.Std, std)
+	return rel, checkStd(rel, std)
 }
 
 func loadRelease(versionsPath, version string) (*release, error) {

@@ -25,6 +25,12 @@ import (
 // 49 actions of the standard library, 6 of the logic and 1 that copies rattle.
 const sharedActions = 56
 
+// run.sh writes it after each build, with the id Bazel ran under.
+const invocationFile = "invocation_id"
+
+// Bazel never stores or asks for the empty blob.
+const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
 const (
 	acDir   = "ac"
 	casDir  = "cas"
@@ -36,6 +42,7 @@ var (
 	ErrStd = errors.New("standard library cache is not usable")
 
 	entryName    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	invocationID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 	sharedOutput = regexp.MustCompile(`^bazel-out/[^/]+/bin/external/rattle\+/`)
 )
 
@@ -67,12 +74,12 @@ func runStd(args []string, stdout io.Writer) error {
 		return fmt.Errorf("%w: -first, -second and -out are required", ErrStd)
 	}
 
-	shared, err := compareBuilds(*first, *second)
+	shared, err := compareBuilds(*first, *second, stdout)
 	if err != nil {
 		return err
 	}
 
-	if shared.actions != *actions {
+	if shared.actions == 0 || shared.actions != *actions {
 		return fmt.Errorf("%w: %d shared actions, want %d", ErrStd, shared.actions, *actions)
 	}
 
@@ -89,12 +96,45 @@ func runStd(args []string, stdout io.Writer) error {
 	return nil
 }
 
+func twoBuilds(first, second string, stdout io.Writer) error {
+	var ids [2]string
+
+	for idx, root := range []string{first, second} {
+		//nolint:gosec // inside a folder the operator names
+		data, err := os.ReadFile(filepath.Join(root, invocationFile))
+		if err != nil {
+			return fmt.Errorf("%w: which build made %s: %w", ErrStd, root, err)
+		}
+
+		ids[idx] = strings.TrimSpace(string(data))
+		if !invocationID.MatchString(ids[idx]) {
+			return fmt.Errorf("%w: %s holds no invocation id", ErrStd, root)
+		}
+	}
+
+	if ids[0] == ids[1] {
+		return fmt.Errorf("%w: both caches come from build %s", ErrStd, ids[0])
+	}
+
+	_, err := fmt.Fprintf(stdout, "builds %s and %s\n", ids[0], ids[1])
+	if err != nil {
+		return fmt.Errorf("print builds: %w", err)
+	}
+
+	return nil
+}
+
 type comparison struct {
 	files   []string
 	actions int
 }
 
-func compareBuilds(first, second string) (*comparison, error) {
+func compareBuilds(first, second string, stdout io.Writer) (*comparison, error) {
+	err := twoBuilds(first, second, stdout)
+	if err != nil {
+		return nil, err
+	}
+
 	one, err := sharedEntries(first)
 	if err != nil {
 		return nil, err
@@ -164,11 +204,16 @@ func sharedEntries(root string) (map[string]*action, error) {
 	return found, nil
 }
 
-// readAction tells whether the entry is one of the shared ones: every output is the toolchain's.
+// readAction tells whether the entry is one of the shared ones: it has an output of the toolchain.
 func readAction(name string) (*action, bool, error) {
 	data, err := os.ReadFile(name) //nolint:gosec // inside a folder the operator names
 	if err != nil {
 		return nil, false, fmt.Errorf("read entry: %w", err)
+	}
+
+	paths, err := outputPaths(data)
+	if err != nil || !slices.ContainsFunc(paths, sharedOutput.MatchString) {
+		return nil, false, err
 	}
 
 	got, err := parseAction(data)
@@ -176,23 +221,7 @@ func readAction(name string) (*action, bool, error) {
 		return nil, false, err
 	}
 
-	shared, other := 0, 0
-
-	for output := range got.outputs {
-		switch {
-		case output == exitKey:
-		case sharedOutput.MatchString(output):
-			shared++
-		default:
-			other++
-		}
-	}
-
-	if shared > 0 && other > 0 {
-		return nil, false, fmt.Errorf("%w: outputs both inside and outside the toolchain", ErrStd)
-	}
-
-	return got, shared > 0, nil
+	return got, true, nil
 }
 
 func addBlobs(root string, got *action, files map[string]bool) error {
@@ -214,20 +243,20 @@ func addBlobs(root string, got *action, files map[string]bool) error {
 	}
 
 	for _, blob := range blobs {
-		if !entryName.MatchString(blob.hash) {
-			return fmt.Errorf("%w: digest %q", ErrStd, blob.hash)
+		if blob.hash == emptyHash && blob.size == 0 {
+			continue
 		}
 
 		name := entryPath(casDir, blob.hash)
 
-		_, err := os.Stat(filepath.Join(root, name))
-		// Bazel never stores or asks for the empty blob.
-		if errors.Is(err, fs.ErrNotExist) && blob.size == 0 {
-			continue
-		}
-
+		stat, err := os.Stat(filepath.Join(root, name))
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrStd, err)
+		}
+
+		//nolint:gosec // a file's size is never negative
+		if uint64(stat.Size()) != blob.size {
+			return fmt.Errorf("%w: %s is not %d bytes", ErrStd, name, blob.size)
 		}
 
 		files[name] = true
@@ -342,11 +371,12 @@ func hashSized(name string) (*stdInfo, error) {
 	return &stdInfo{SHA256: sum, Size: stat.Size(), UnpackedSize: 0}, nil
 }
 
-func checkStd(pinned *stdInfo, name string) error {
+func checkStd(rel *release, name string) error {
 	if name == "" {
 		return nil
 	}
 
+	pinned := rel.Std
 	if pinned == nil {
 		return fmt.Errorf("%w: versions.json pins no %s for this version", ErrStd, stdFlag)
 	}
@@ -360,6 +390,58 @@ func checkStd(pinned *stdInfo, name string) error {
 		return fmt.Errorf(
 			"%w: the file is %s, versions.json says %s",
 			ErrStd, got.SHA256, pinned.SHA256,
+		)
+	}
+
+	return checkInside(rel, name)
+}
+
+// checkInside wants the version's compiler in the file and the pinned unpacked size.
+func checkInside(rel *release, name string) error {
+	compiler := strings.TrimPrefix(rel.RattleSHA256, "sha256:")
+	if !entryName.MatchString(compiler) {
+		return fmt.Errorf("%w: rattleSha256 is %q", ErrStd, rel.RattleSHA256)
+	}
+
+	file, err := os.Open(name) //nolint:gosec // a path the operator names
+	if err != nil {
+		return fmt.Errorf("open std: %w", err)
+	}
+
+	defer file.Close() //nolint:errcheck // only read
+
+	unzip, err := zstd.NewReader(file)
+	if err != nil {
+		return fmt.Errorf("read std: %w", err)
+	}
+
+	defer unzip.Close()
+
+	reader := tar.NewReader(unzip)
+	total, found := int64(0), false
+
+	for {
+		head, nextErr := reader.Next()
+		if errors.Is(nextErr, io.EOF) {
+			break
+		}
+
+		if nextErr != nil {
+			return fmt.Errorf("read std: %w", nextErr)
+		}
+
+		total += head.Size
+		found = found || head.Name == entryPath(casDir, compiler)
+	}
+
+	if !found {
+		return fmt.Errorf("%w: the file was not built with rattle %s", ErrStd, compiler)
+	}
+
+	if total != rel.Std.UnpackedSize {
+		return fmt.Errorf(
+			"%w: it unpacks to %d bytes, versions.json says %d",
+			ErrStd, total, rel.Std.UnpackedSize,
 		)
 	}
 

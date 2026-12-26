@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"google.golang.org/protobuf/encoding/protowire"
@@ -11,24 +12,34 @@ import (
 const (
 	resultFile     = 2
 	resultFolder   = 3
-	resultExit     = 4
-	resultStdout   = 6
-	resultStderr   = 8
 	resultFileLink = 10
 	resultDirLink  = 11
 	resultLink     = 12
+	resultMetadata = 9
 	outputPath     = 1
 	fileDigest     = 2
 	fileExecutable = 4
 	folderTree     = 3
-	folderRoot     = 5
-	linkTarget     = 2
+	folderSorted   = 4
 	digestHash     = 1
 	digestSize     = 2
 	treeRoot       = 1
 	treeChild      = 2
 	directoryFile  = 1
-	exitKey        = "exit code"
+	directoryDir   = 2
+	nodeName       = 1
+	nodeDigest     = 2
+	stampSeconds   = 1
+	stampNanos     = 2
+)
+
+// rule says how often a field may come and as what: bytes once, bytes repeated or one number.
+type rule int
+
+const (
+	once rule = iota
+	many
+	integer
 )
 
 type digest struct {
@@ -41,6 +52,7 @@ func (d digest) String() string { return d.hash + "/" + strconv.FormatUint(d.siz
 type field struct {
 	bytes  []byte
 	number uint64
+	kind   protowire.Type
 }
 
 // message gives the fields of one protobuf message by their number.
@@ -59,7 +71,7 @@ func message(data []byte) (map[protowire.Number][]field, error) {
 
 		data = data[used:]
 
-		var got field
+		got := field{bytes: nil, number: 0, kind: kind}
 
 		switch kind {
 		case protowire.BytesType:
@@ -91,6 +103,33 @@ func message(data []byte) (map[protowire.Number][]field, error) {
 	return fields, nil
 }
 
+// expect reads a message that may hold these fields and no others.
+func expect(
+	data []byte,
+	rules map[protowire.Number]rule,
+) (map[protowire.Number][]field, error) {
+	fields, err := message(data)
+	if err != nil {
+		return nil, err
+	}
+
+	for number, found := range fields {
+		want, known := rules[number]
+
+		kind := protowire.BytesType
+		if want == integer {
+			kind = protowire.VarintType
+		}
+
+		if !known || (want != many && len(found) > 1) ||
+			slices.ContainsFunc(found, func(one field) bool { return one.kind != kind }) {
+			return nil, fmt.Errorf("%w: unexpected field %d", ErrStd, number)
+		}
+	}
+
+	return fields, nil
+}
+
 func text(fields []field) string {
 	if len(fields) == 0 {
 		return ""
@@ -107,35 +146,62 @@ func number(fields []field) uint64 {
 	return fields[len(fields)-1].number
 }
 
-func digests(fields []field) ([]digest, error) {
-	found := make([]digest, 0, len(fields))
-
-	for _, one := range fields {
-		inner, err := message(one.bytes)
-		if err != nil {
-			return nil, err
-		}
-
-		found = append(
-			found,
-			digest{hash: text(inner[digestHash]), size: number(inner[digestSize])},
-		)
+func parseDigest(fields []field) (digest, error) {
+	if len(fields) != 1 {
+		return digest{}, fmt.Errorf("%w: a digest is missing", ErrStd)
 	}
 
-	return found, nil
+	inner, err := expect(
+		fields[0].bytes,
+		map[protowire.Number]rule{digestHash: once, digestSize: integer},
+	)
+	if err != nil {
+		return digest{}, err
+	}
+
+	got := digest{hash: text(inner[digestHash]), size: number(inner[digestSize])}
+	if !entryName.MatchString(got.hash) {
+		return digest{}, fmt.Errorf("%w: digest %q", ErrStd, got.hash)
+	}
+
+	return got, nil
 }
 
-func parseAction(data []byte) (*action, error) {
+// outputPaths reads only the paths, to tell the shared entries from the user's own.
+func outputPaths(data []byte) ([]string, error) {
 	fields, err := message(data)
 	if err != nil {
 		return nil, err
 	}
 
-	got := &action{
-		outputs: map[string]string{exitKey: strconv.FormatUint(number(fields[resultExit]), 10)},
-		blobs:   nil,
-		trees:   nil,
+	var found []string
+
+	for _, kind := range []protowire.Number{
+		resultFile, resultFolder, resultFileLink, resultDirLink, resultLink,
+	} {
+		for _, one := range fields[kind] {
+			inner, innerErr := message(one.bytes)
+			if innerErr != nil {
+				return nil, innerErr
+			}
+
+			found = append(found, text(inner[outputPath]))
+		}
 	}
+
+	return found, nil
+}
+
+// parseAction refuses all but successful outputs and the times Bazel records for them.
+func parseAction(data []byte) (*action, error) {
+	fields, err := expect(data, map[protowire.Number]rule{
+		resultFile: many, resultFolder: many, resultMetadata: once,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	got := &action{outputs: map[string]string{}, blobs: nil, trees: nil}
 
 	for _, one := range fields[resultFile] {
 		err = got.addFile(one.bytes)
@@ -151,89 +217,94 @@ func parseAction(data []byte) (*action, error) {
 		}
 	}
 
-	err = got.addRest(fields)
-	if err != nil {
-		return nil, err
+	for _, one := range fields[resultMetadata] {
+		err = checkTimes(one.bytes)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return got, nil
 }
 
-func (a *action) addRest(fields map[protowire.Number][]field) error {
-	for _, kind := range []protowire.Number{resultFileLink, resultDirLink, resultLink} {
-		for _, one := range fields[kind] {
-			link, err := message(one.bytes)
-			if err != nil {
-				return err
-			}
-
-			a.outputs[text(link[outputPath])] = "link to " + text(link[linkTarget])
-		}
+func checkTimes(data []byte) error {
+	// Worker start and end, execution start and end: all that Bazel sets.
+	times, err := expect(data, map[protowire.Number]rule{3: once, 4: once, 7: once, 8: once})
+	if err != nil {
+		return err
 	}
 
-	for _, kind := range []protowire.Number{resultStdout, resultStderr} {
-		logs, err := digests(fields[kind])
+	for _, found := range times {
+		_, err = expect(
+			found[0].bytes,
+			map[protowire.Number]rule{stampSeconds: integer, stampNanos: integer},
+		)
 		if err != nil {
 			return err
 		}
-
-		a.blobs = append(a.blobs, logs...)
 	}
+
+	return nil
+}
+
+func (a *action) add(name, value string) error {
+	if !sharedOutput.MatchString(name) {
+		return fmt.Errorf("%w: outputs both inside and outside the toolchain", ErrStd)
+	}
+
+	if _, ok := a.outputs[name]; ok {
+		return fmt.Errorf("%w: output %q is listed twice", ErrStd, name)
+	}
+
+	a.outputs[name] = value
 
 	return nil
 }
 
 func (a *action) addFile(data []byte) error {
-	file, err := message(data)
+	file, err := expect(data, map[protowire.Number]rule{
+		outputPath: once, fileDigest: once, fileExecutable: integer,
+	})
 	if err != nil {
 		return err
 	}
 
-	found, err := digests(file[fileDigest])
+	found, err := parseDigest(file[fileDigest])
 	if err != nil {
 		return err
 	}
 
-	if len(found) != 1 {
-		return fmt.Errorf("%w: an output file has no digest", ErrStd)
-	}
+	a.blobs = append(a.blobs, found)
 
-	a.outputs[text(file[outputPath])] = found[0].String() + " " +
-		strconv.FormatUint(number(file[fileExecutable]), 10)
-	a.blobs = append(a.blobs, found[0])
-
-	return nil
+	return a.add(
+		text(file[outputPath]),
+		found.String()+" "+strconv.FormatUint(number(file[fileExecutable]), 10),
+	)
 }
 
 func (a *action) addFolder(data []byte) error {
-	folder, err := message(data)
+	folder, err := expect(data, map[protowire.Number]rule{
+		outputPath: once, folderTree: once, folderSorted: integer,
+	})
 	if err != nil {
 		return err
 	}
 
-	trees, err := digests(folder[folderTree])
+	tree, err := parseDigest(folder[folderTree])
 	if err != nil {
 		return err
 	}
 
-	roots, err := digests(folder[folderRoot])
-	if err != nil {
-		return err
-	}
+	a.trees = append(a.trees, tree)
 
-	if len(trees) != 1 {
-		return fmt.Errorf("%w: an output folder has no tree", ErrStd)
-	}
-
-	a.outputs[text(folder[outputPath])] = trees[0].String()
-	a.trees = append(a.trees, trees[0])
-	a.blobs = append(a.blobs, roots...)
-
-	return nil
+	return a.add(
+		text(folder[outputPath]),
+		tree.String()+" "+strconv.FormatUint(number(folder[folderSorted]), 10),
+	)
 }
 
 func treeFiles(data []byte) ([]digest, error) {
-	tree, err := message(data)
+	tree, err := expect(data, map[protowire.Number]rule{treeRoot: once, treeChild: many})
 	if err != nil {
 		return nil, err
 	}
@@ -241,23 +312,63 @@ func treeFiles(data []byte) ([]digest, error) {
 	var found []digest
 
 	for _, directory := range append(tree[treeRoot], tree[treeChild]...) {
-		inner, dirErr := message(directory.bytes)
+		files, dirErr := directoryFiles(directory.bytes)
 		if dirErr != nil {
 			return nil, dirErr
 		}
 
-		for _, file := range inner[directoryFile] {
-			node, nodeErr := message(file.bytes)
-			if nodeErr != nil {
-				return nil, nodeErr
-			}
+		found = append(found, files...)
+	}
 
-			blobs, blobErr := digests(node[fileDigest])
-			if blobErr != nil {
-				return nil, blobErr
-			}
+	return found, nil
+}
 
-			found = append(found, blobs...)
+func directoryFiles(data []byte) ([]digest, error) {
+	directory, err := expect(
+		data,
+		map[protowire.Number]rule{directoryFile: many, directoryDir: many},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	names := map[string]bool{}
+	node := func(data []byte, rules map[protowire.Number]rule) (digest, error) {
+		fields, nodeErr := expect(data, rules)
+		if nodeErr != nil {
+			return digest{}, nodeErr
+		}
+
+		name := text(fields[nodeName])
+		if names[name] {
+			return digest{}, fmt.Errorf("%w: %q is listed twice in a folder", ErrStd, name)
+		}
+
+		names[name] = true
+
+		return parseDigest(fields[nodeDigest])
+	}
+
+	var found []digest
+
+	for _, file := range directory[directoryFile] {
+		got, nodeErr := node(file.bytes, map[protowire.Number]rule{
+			nodeName: once, nodeDigest: once, fileExecutable: integer,
+		})
+		if nodeErr != nil {
+			return nil, nodeErr
+		}
+
+		found = append(found, got)
+	}
+
+	for _, folder := range directory[directoryDir] {
+		_, nodeErr := node(
+			folder.bytes,
+			map[protowire.Number]rule{nodeName: once, nodeDigest: once},
+		)
+		if nodeErr != nil {
+			return nil, nodeErr
 		}
 	}
 
