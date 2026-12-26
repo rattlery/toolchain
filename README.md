@@ -36,26 +36,7 @@ From 0.1.2 the workspace also holds the three public logics, the `base`, `lemmas
 
 A newer upstream commit is a new version. Add its entry and attach its bundle to the release `v<version>`. Build the archive, save the claims of a real proof run and sign it offline with `rtly sign`. Then commit `signatures/` and run the Publish package workflow.
 
-A version can also pin the built standard library. A std file needs a new version, whose release stays a draft until the bundle and `std.tar.zst` are both attached.
-
-Both machines are x86-64 Linux with AVX2, and need Go, gcc and Bazelisk installed as `bazel`. In order:
-
-1. On a builder, build the file. `-version` is an already published version with the same `rattle`. It needs about 40 GB free.
-
-   ```sh
-   go run ./tools/stdcache build -rtly <rtly version> -version <version> -work <new folder>
-   ```
-
-2. Copy `std.tar.zst` and its record `std.json` to a second machine and check them there, as another user. It needs about 20 GB free.
-
-   ```sh
-   go run ./tools/stdcache check -std std.tar.zst -record std.json -work <folder>
-   ```
-
-3. Add the new entry with the record's `std` object, and commit `std-check.json` from the check's work folder as `signatures/<version>.std-check.json`, beside the claims and the signature.
-4. Attach the bundle and `std.tar.zst` to the draft release `v<version>`, then publish the release.
-5. Ask the hub's operator to copy the file to `files.rattlery.com`. The publish workflow checks that it is served with the pinned size.
-6. Run the Publish package workflow.
+A version can also pin the built standard library: [docs/std.md](docs/std.md) has the steps.
 
 ## Verify
 
@@ -69,11 +50,7 @@ git checkout "v$version"
 pin() { jq -r --arg v "$version" ".versions[] | select(.version == \$v).$1" .config/versions.json; }
 curl -fsSLO "https://github.com/rattlery/toolchain/releases/download/v$version/$(pin bundle)"
 curl -fsSL -o source.tar.gz "https://github.com/anthropics/rattle/archive/$(pin commit).tar.gz"
-std=
-if [ "$(pin std)" != null ]; then
-  std=std.tar.zst
-  curl -fsSLO "https://github.com/rattlery/toolchain/releases/download/v$version/$std"
-fi
+std=; [ "$(pin std)" = null ] || { std=std.tar.zst; curl -fsSLO "https://github.com/rattlery/toolchain/releases/download/v$version/$std"; }
 go run ./tools/mkpackage -version "$version" -bundle "$(pin bundle)" -source source.tar.gz ${std:+-std "$std"} -out package.tar.gz
 echo "$index" | jq -r --arg v "$version" 'select(.vers == $v).sha256'
 ```

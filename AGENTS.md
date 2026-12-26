@@ -11,6 +11,7 @@ The Rattle toolchain as the Rattlery package `github.com/rattlery/rattle-toolcha
 | tools/stdcache | `build` makes std.tar.zst and its record on a builder. `check` wants every standard library action from it on a second machine and writes std-check.json. |
 | .github/workflows/publish.yml | Builds the archive from the release asset and publishes it. |
 | .config | Linter configs. |
+| docs/std.md | Read before publishing a version that pins the standard library. |
 
 ## Commands
 
