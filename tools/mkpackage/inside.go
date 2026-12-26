@@ -150,8 +150,13 @@ func (c *contents) blob(head *tar.Header, data io.Reader, want string) error {
 
 	var kept bytes.Buffer
 
+	// A tree left unread would leave its files unchecked.
+	if c.trees[head.Name] && head.Size > maxMessage {
+		return fmt.Errorf("%w: too large for an output folder", ErrStd)
+	}
+
 	into := io.Writer(sum)
-	if c.trees[head.Name] && head.Size <= maxMessage {
+	if c.trees[head.Name] {
 		into = io.MultiWriter(sum, &kept)
 	}
 

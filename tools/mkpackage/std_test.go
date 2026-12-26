@@ -96,7 +96,7 @@ func entry(t *testing.T, root, name, output, body, timing string) {
 func folderEntry(t *testing.T, root, name, output, body string) {
 	t.Helper()
 
-	node := part(fileDigest, blob(t, root, body))
+	node := named("theorem", blob(t, root, body))
 	tree := part(treeRoot, part(directoryFile, node))
 	folder := append(
 		part(outputPath, []byte(output)),
@@ -547,6 +547,22 @@ func unexpectedBlobs() map[string]func(t *testing.T, root string) []byte {
 			return part(resultFile, append(
 				part(outputPath, []byte(stdOutput+"std.rti")),
 				part(fileDigest, digestOf("interface", 99999))...))
+		},
+		"an output path that climbs out": func(t *testing.T, root string) []byte {
+			t.Helper()
+
+			return part(resultFile, append(
+				part(outputPath, []byte(stdOutput+"../../../../x")),
+				part(fileDigest, blob(t, root, "interface"))...))
+		},
+		"a folder name that climbs out": func(t *testing.T, root string) []byte {
+			t.Helper()
+
+			tree := part(treeRoot, part(directoryFile, named("../a", blob(t, root, "theorem"))))
+
+			return part(resultFolder, append(
+				part(outputPath, []byte(stdOutput+"std.rti")),
+				part(folderTree, blob(t, root, string(tree)))...))
 		},
 		"a name twice in a folder": func(t *testing.T, root string) []byte {
 			t.Helper()

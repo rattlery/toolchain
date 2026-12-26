@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
+	"strings"
 
 	"google.golang.org/protobuf/encoding/protowire"
 )
@@ -276,7 +278,7 @@ func checkTimes(data []byte) error {
 }
 
 func (a *action) add(name, value string) error {
-	if !sharedOutput.MatchString(name) {
+	if !sharedOutput.MatchString(name) || path.Clean(name) != name {
 		return fmt.Errorf("%w: outputs both inside and outside the toolchain", ErrStd)
 	}
 
@@ -351,6 +353,20 @@ func treeFiles(data []byte) ([]digest, error) {
 	return found, nil
 }
 
+func takeName(names map[string]bool, name string) error {
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+		return fmt.Errorf("%w: %q is no file name", ErrStd, name)
+	}
+
+	if names[name] {
+		return fmt.Errorf("%w: %q is listed twice in a folder", ErrStd, name)
+	}
+
+	names[name] = true
+
+	return nil
+}
+
 func directoryFiles(data []byte) ([]digest, error) {
 	directory, err := expect(
 		data,
@@ -367,12 +383,10 @@ func directoryFiles(data []byte) ([]digest, error) {
 			return digest{}, nodeErr
 		}
 
-		name := text(fields[nodeName])
-		if names[name] {
-			return digest{}, fmt.Errorf("%w: %q is listed twice in a folder", ErrStd, name)
+		nameErr := takeName(names, text(fields[nodeName]))
+		if nameErr != nil {
+			return digest{}, nameErr
 		}
-
-		names[name] = true
 
 		return parseDigest(fields[nodeDigest])
 	}
