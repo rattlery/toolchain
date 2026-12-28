@@ -23,6 +23,12 @@ jobs:
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Publish only from this version's tag
+        run: |
+          [ "$GITHUB_REF" = "refs/tags/v$VERSION" ] || {
+            echo "::error::run this workflow on the tag v$VERSION, not on $GITHUB_REF"
+            exit 1
+          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

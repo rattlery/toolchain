@@ -16,7 +16,7 @@ Both machines are x86-64 Linux with AVX2, and need Go, gcc and Bazelisk installe
    go run ./tools/stdcache check -std std.tar.zst -record std.json -work <folder>
    ```
 
-3. Add the new version to `versions.json` with the record's `std` object. Build the archive with `-std std.tar.zst`, save the claims of a real proof run and sign it, as for any version. Commit these under `signatures/`, with `std-check.json` from the check's work folder as `signatures/<version>.std-check.json`.
-4. Attach the bundle and `std.tar.zst` to the draft release `v<version>`, then publish the release.
+3. Add the new version to `versions.json` with the record's `std` object. Build the archive with `-std std.tar.zst`, save the claims of a real proof run and sign it, as for any version. Commit these to main under `signatures/`, with `std-check.json` from the check's work folder as `signatures/<version>.std-check.json`.
+4. Attach the bundle and `std.tar.zst` to the draft release `v<version>`, then publish the release from the commit of main that holds the signatures. This makes the tag.
 5. Ask the hub's operator to copy the file to `files.rattlery.com`. The publish workflow checks that it is served with the pinned size.
-6. Run the Publish package workflow.
+6. Run the Publish package workflow on the tag `v<version>`. It refuses any other ref.
