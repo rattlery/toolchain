@@ -4,20 +4,23 @@ go 1.27.5
 
 require (
 	github.com/klauspost/compress v1.21.0
-	github.com/rattlery/core v0.0.0-20261223113037-aea3d486eb85
+	github.com/rattlery/core v0.0.0-20261228132558-2028ac354edb
 	google.golang.org/protobuf v1.36.12
 )
 
 require (
+	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
-	github.com/rattlery/rtly v0.12.0 // indirect
+	github.com/rattlery/rtly v0.18.0 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/zalando/go-keyring v0.2.9 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
