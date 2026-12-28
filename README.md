@@ -34,7 +34,7 @@ The [package page](https://rattlery.dev/packages/github.com/rattlery/rattle-tool
 
 From 0.1.2 the workspace also holds the three public logics, the `base`, `lemmas`, `limits` and `pool` libraries, and Rattle's own examples.
 
-A newer upstream commit is a new version. Add its entry and attach its bundle to the release `v<version>`. Build the archive, save the claims of a real proof run and sign it offline with `rtly sign`. Then commit `signatures/` and run the Publish package workflow.
+A newer upstream commit is a new version. Add its entry and attach its bundle to a draft release `v<version>`. Build the archive, save the claims of a real proof run and sign it offline with `rtly sign`. Then commit `signatures/` to main, publish the release from that commit, which makes the tag `v<version>`, and run the Publish package workflow on that tag. It refuses any other ref.
 
 A version can also pin the built standard library: [docs/std.md](docs/std.md) has the steps.
 
