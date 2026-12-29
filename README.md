@@ -22,6 +22,10 @@ rtly toolchain install
 
 The install prints the `PATH` line for the compiler and the `local_path_override` line for Bazel. `rtly toolchain pin 0.1.2` keeps a project on one version.
 
+## Standard library
+
+From 0.1.3, `rtly toolchain std` in a Bazel project downloads the standard library already built and proved, about 1.6 GB, instead of proving it on your machine. It was built on Rattlery's builder, and rtly checks the download against the hash in the signed toolchain package. You take Rattlery's proofs of the standard library on trust. Your own code is still proved on your machine. `rtly toolchain std off` undoes it.
+
 ## Proofs
 
 Version 0.1.2 has 6,166 of 6,177 listed properties proved, with no axioms. Many of them assume modules of `core` and `alloc` that are marked unproved. `std` has such modules as well.
