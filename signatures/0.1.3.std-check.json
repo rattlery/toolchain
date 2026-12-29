@@ -1,0 +1,13 @@
+{
+  "builder": {
+    "machine": "c54dac1586a6475f951c5fad694fd66815a1935a881da0359cb5f758d5caa80e",
+    "cpu": "AMD EPYC-Genoa Processor"
+  },
+  "checker": {
+    "machine": "a87219b82f79f250c8557cce4a88604b36dd62ab3f0261e27293bf63c56f1712",
+    "cpu": "AMD EPYC-Genoa Processor"
+  },
+  "sha256": "sha256:aea979da6c905a95a6484e4237e3733b0e2315d51a38a90c71e8b7e6d02c3c00",
+  "date": "2026-12-29T01:11:27Z",
+  "cacheHits": 56
+}
