@@ -1,4 +1,8 @@
-# Publishing a version with the standard library
+# Adding a version
+
+A newer upstream commit is a new version. Add its entry to [versions.json](../.config/versions.json) and attach its bundle to a draft release `v<version>`. Build the archive, save the claims of a real proof run and sign it offline with `rtly sign`. Then commit `signatures/` to main, publish the release from that commit, which makes the tag `v<version>`, and run the Publish package workflow on that tag. It refuses any other ref.
+
+## With the standard library
 
 A version can also pin the built standard library in `std.tar.zst`. It needs a new version, whose release stays a draft until the bundle and `std.tar.zst` are both attached.
 

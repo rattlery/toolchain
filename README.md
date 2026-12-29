@@ -28,19 +28,13 @@ From 0.1.3, `rtly toolchain std` in a Bazel project downloads the standard libra
 
 ## Proofs
 
-Version 0.1.2 has 6,166 of 6,177 listed properties proved, with no axioms. Many of them assume modules of `core` and `alloc` that are marked unproved. `std` has such modules as well.
-
-The [package page](https://rattlery.dev/packages/github.com/rattlery/rattle-toolchain) lists every property and Rattlery's re-check of them.
+Version 0.1.2 has 6,166 of 6,177 listed properties proved, with no axioms. Many of them assume modules of `core` and `alloc` that are marked unproved. `std` has such modules as well. The [package page](https://rattlery.dev/packages/github.com/rattlery/rattle-toolchain) lists every property and Rattlery's re-check of them.
 
 ## Versions
 
 [versions.json](.config/versions.json) pins each version to one upstream commit. It holds the sha256 of the build bundle, `rattle`, `antt` and, from 0.1.1, the files taken from the source.
 
 From 0.1.2 the workspace also holds the three public logics, the `base`, `lemmas`, `limits` and `pool` libraries, and Rattle's own examples.
-
-A newer upstream commit is a new version. Add its entry and attach its bundle to a draft release `v<version>`. Build the archive, save the claims of a real proof run and sign it offline with `rtly sign`. Then commit `signatures/` to main, publish the release from that commit, which makes the tag `v<version>`, and run the Publish package workflow on that tag. It refuses any other ref.
-
-A version can also pin the built standard library: [docs/std.md](docs/std.md) has the steps.
 
 ## Verify
 
@@ -61,6 +55,6 @@ echo "$index" | jq -r --arg v "$version" 'select(.vers == $v).sha256'
 
 The last two lines of output are the same hash. One is what you built. The other is in Rattlery's signed log, which rtly checks on every install. The workspace is upstream's without tests and examples, with `con.rs` in antt's refiner named `constructors.rs` since Windows reserves the name. A build with it proves the standard library itself, so leave out `--define checked=take`.
 
-[Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
+[Docs](https://rattlery.dev/install) · [Adding a version](docs/std.md) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
 Licensed under Apache-2.0.
