@@ -8,9 +8,11 @@
 
 <p align="center">
   <a href="https://github.com/rattlery/toolchain/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/toolchain/ci.yml?branch=main&style=flat&label=CI"></a>
+  <a href="https://github.com/rattlery/toolchain/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/rattlery/toolchain/codeql.yml?branch=main&style=flat&label=CodeQL"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/rattlery/toolchain"><img alt="OpenSSF Scorecard" src="https://img.shields.io/ossf-scorecard/github.com/rattlery/toolchain?style=flat&label=OpenSSF%20Scorecard"></a>
   <a href="https://github.com/rattlery/toolchain/releases"><img alt="Release" src="https://img.shields.io/github/v/tag/rattlery/toolchain?style=flat&label=release"></a>
+  <a href="go.mod"><img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/rattlery/toolchain?style=flat&logo=go&logoColor=white"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache--2.0-blue?style=flat"></a>
-  <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
 [rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), like pip, uv or cargo, and [Rattlery](https://rattlery.dev) is its registry. `github.com/rattlery/rattle-toolchain` is the compiler on that registry: `rattle`, `antt` and the Bazel workspace with the standard library. It runs on x86-64 Linux with AVX2.
