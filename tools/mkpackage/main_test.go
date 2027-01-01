@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
@@ -305,6 +306,22 @@ func TestSameBundleSameArchive(t *testing.T) {
 
 	if files["model/alias.antt"] != "model" || files["bin/antt"] != anttBody {
 		t.Fatalf("unexpected files: %v", files)
+	}
+}
+
+func TestPackageHoldsAReadme(t *testing.T) {
+	t.Parallel()
+
+	fix := fixtureFor(t, fakeMembers())
+
+	got, err := runBuild(t, fix.versions, fix.bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := unpackFiles(t, got.packed)["README.md"]
+	if !strings.HasPrefix(text, "# Rattle toolchain\n") || strings.Contains(text, "\r") {
+		t.Fatalf("README.md: %q", text)
 	}
 }
 
