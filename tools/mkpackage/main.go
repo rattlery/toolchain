@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -43,7 +44,11 @@ const (
 	rattlePath    = "bin/rattle"
 	toolchainFile = "toolchain.json"
 	claimsFile    = "claims.json"
+	readmeFile    = "README.md"
 )
+
+//go:embed package.md
+var readme []byte
 
 var (
 	ErrBundleHash = errors.New("bundle does not match versions.json")
@@ -253,6 +258,7 @@ func build(rel *release, bundle, source string) (*packedArchive, error) {
 	}
 
 	tree[toolchainFile] = mapFile(append(info, '\n'), fileMode)
+	tree[readmeFile] = mapFile(readme, fileMode)
 
 	return pack(tree, rel)
 }
