@@ -108,9 +108,9 @@ jobs:
             exit 1
           fi
       - name: Publish
-        uses: rattlery/action@b71e0b16e61c4781481e80cbc30384a0357dee67 # v0.10.2
+        uses: rattlery/action@420594c195ec0554fd863d02d08b05bda5af9c86 # v0.11.0
         with:
           archive: ${{ runner.temp }}/package.tar.gz
           claims: signatures/${{ inputs.version }}.claims.json
           signature: signatures/${{ inputs.version }}.sig
-          version: v0.24.0
+          version: v0.25.0
